@@ -1,6 +1,7 @@
 #pragma once
 #include "config.h"
 #include "ui.h"
+#include "overflow_rtc.h"
 
 #if FEATURE_WIFI
   #include <WiFi.h>
@@ -63,6 +64,32 @@ static bool wifiReadConfig() {
   #endif
 }
 
+static void wifiBootConnect() {
+  #if FEATURE_WIFI
+  if (wifiReadConfig()) {
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(wifiSSID, wifiPass);
+    
+    unsigned long start = millis();
+    // 3 segundos de timeout para ser "bem rapido" no boot
+    while (WiFi.status() != WL_CONNECTED && millis() - start < 3000) {
+      delay(50);
+      yield();
+    }
+    
+    if (WiFi.status() == WL_CONNECTED) {
+      wifiConnected = true;
+      snprintf(wifiIP, 20, "%s", WiFi.localIP().toString().c_str());
+      rtFlags.wifiEnabled = true;
+      // Iniciar sincronização de hora em seguida
+      rtcInit();
+    } else {
+      WiFi.disconnect(true);
+    }
+  }
+  #endif
+}
+
 static void wifiDoConnect() {
   if (!wifiReadConfig()) {
     // Mostrar erro na tela
@@ -122,6 +149,15 @@ static void wifiDoConnect() {
     tft.setCursor(4, CONTENT_Y + 16);
     tft.print("IP: ");
     tft.print(wifiIP);
+    
+    // Tentar pegar a hora se não estiver sincronizada ainda
+    if (!rtcIsSynced()) {
+       tft.setTextColor(COR_CINZA);
+       tft.setCursor(4, CONTENT_Y + 28);
+       tft.print("Sincronizando relogio...");
+       rtcInit();
+    }
+    
     delay(2000);
   } else {
     wifiConnected = false;

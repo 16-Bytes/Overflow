@@ -57,6 +57,7 @@
 #define FEATURE_LITTLEFS    1       // filesystem interno (LittleFS)
 #define FEATURE_GLITCH_FX   1       // efeitos visuais glitch
 #define FEATURE_TERMINAL    1       // terminal de comandos hacker
+#define FEATURE_RTC         1       // Relogio via NTP + IP GeoLocation
 
 // ── Animação de Boot ──────────────────────────────────────
 //    Animação procedural (sem uso extra de flash)

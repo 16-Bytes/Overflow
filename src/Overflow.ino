@@ -220,6 +220,11 @@ void setup() {
   Serial.println("> LittleFS inicializado");
   #endif
 
+  // Fast boot WiFi connect para pegar hora via NTP
+  #if FEATURE_WIFI
+  wifiBootConnect();
+  #endif
+
   // Construir menu dinâmico
   buildMenu();
   Serial.print("> Menu: ");
@@ -336,6 +341,30 @@ void loop() {
       tft.print("_");
     }
   }
+
+  // ── Atualização do Relógio (NTP) ─────────────────────────
+  #if FEATURE_RTC
+  if (rtcIsSynced()) {
+    static unsigned long lastClockDraw = 0;
+    // Redesenhar a cada 500ms para fazer os dois pontos (:) piscarem
+    if (millis() - lastClockDraw > 500) {
+      lastClockDraw = millis();
+      // Encontrar a seção atual para passar ao ui_drawClock
+      const char* secaoAtual = nullptr;
+      if (telaAtual == TELA_WIFI_SCAN) secaoAtual = "WIFI";
+      else if (telaAtual == TELA_WIFI_MON) secaoAtual = "WIFI MON";
+      else if (telaAtual == TELA_BT_SCAN) secaoAtual = "BLUETOOTH";
+      else if (telaAtual == TELA_SYS_INFO) secaoAtual = "SYS INFO";
+      else if (telaAtual == TELA_FILES) secaoAtual = "ARQUIVOS";
+      else if (telaAtual == TELA_CONFIG) secaoAtual = "CONFIG";
+      #if FEATURE_TERMINAL
+      else if (telaAtual == TELA_TERMINAL) secaoAtual = "TERMINAL";
+      #endif
+      
+      ui_drawClock(secaoAtual);
+    }
+  }
+  #endif
 
   // ── Network loop ─────────────────────────────────────────
   #ifdef FEATURE_WEB_SERVER

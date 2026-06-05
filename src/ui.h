@@ -1,6 +1,7 @@
 #pragma once
 #include "config.h"
 #include "overflow_fonts.h"
+#include "overflow_rtc.h"
 
 // ══════════════════════════════════════════════════════════
 //  ui.h — Engine de UI do Overflow v0.1
@@ -11,8 +12,42 @@
 // ══════════════════════════════════════════════════════════
 
 // ═══════════════════════════════════════
-//  HEADER
+//  HEADER E CLOCK
 // ═══════════════════════════════════════
+
+static void ui_drawClock(const char* secao = nullptr) {
+  #if FEATURE_RTC
+  if (rtcIsSynced()) {
+    char timeStr[10];
+    rtcGetTimeString(timeStr, 10);
+    
+    // Calcular onde o texto da esquerda termina
+    int leftBound = 4 + 12; // "> " (2 chars = 12px)
+    leftBound += strlen(OS_NAME) * 6;
+    if (secao) {
+      leftBound += 6; // "/"
+      leftBound += strlen(secao) * 6;
+    } else {
+      leftBound += 6; // " "
+      leftBound += strlen(OS_VERSION) * 6;
+    }
+    
+    // Onde a bateria começa
+    int rightBound = LARGURA - 36;
+    
+    // O centro do espaço vazio restante menos metade do tamanho do relógio (48px / 2 = 24px)
+    int clockX = leftBound + (rightBound - leftBound) / 2 - 24;
+    
+    // Apagar área anterior do relógio para não sobrepor caracteres
+    // Um pouco mais largo (54px) para garantir limpeza total
+    tft.fillRect(clockX - 2, HEADER_TEXT_Y, 52, 8, COR_FUNDO);
+    
+    tft.setTextColor(COR_BRANCO);
+    tft.setCursor(clockX, HEADER_TEXT_Y);
+    tft.print(timeStr);
+  }
+  #endif
+}
 
 static void ui_drawHeader(const char* secao = nullptr) {
   tft.fillRect(0, 0, LARGURA, HEADER_H, COR_FUNDO);
@@ -38,6 +73,11 @@ static void ui_drawHeader(const char* secao = nullptr) {
   for (int i = 0; i < 3; i++) {
     tft.fillRect(LARGURA - 36 + i * 10, HEADER_TEXT_Y, 7, 7, COR_NEON_GREEN);
   }
+
+  // Relógio via NTP
+  #if FEATURE_RTC
+  ui_drawClock(secao);
+  #endif
 
   // Separador duplo
   tft.drawFastHLine(0, HEADER_H - 2, LARGURA, COR_NEON_PINK);
