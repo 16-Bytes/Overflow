@@ -23,6 +23,7 @@ void buildMenu() {
   #if FEATURE_WIFI
   itens[nItens++] = { "WIFI SCAN",  "varredura de redes",     COR_NEON_GREEN,  ICONE_WIFI,   TELA_WIFI_SCAN };
   itens[nItens++] = { "WIFI MON",   "monitor de pacotes",     COR_NEON_BLUE,   ICONE_RADAR,  TELA_WIFI_MON  };
+  itens[nItens++] = { "OFFENSIVE",  "ataques 802.11",         COR_DANGER,      ICONE_RADAR,  TELA_WIFI_HACK };
   #endif
 
   #if FEATURE_BT

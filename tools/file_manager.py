@@ -114,7 +114,7 @@ def cmd_upload(ser, filepath):
             pct = int(sent * 100 / filesize)
             bar = "█" * (pct // 5) + "░" * (20 - pct // 5)
             print(f"\r  [{bar}] {pct}%  ({sent}/{filesize})", end="", flush=True)
-            time.sleep(0.01)  # Dar tempo ao ESP32
+            time.sleep(0.04)  # Dar tempo ao ESP32 gravar na flash sem dar overflow
 
     print()
     ser.flush()

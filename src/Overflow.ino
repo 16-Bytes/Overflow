@@ -19,6 +19,7 @@
 #include "animacao.h"
 #include "menu.h"
 #include "telas.h"
+#include "telas_hack.h"
 #include "wifi_tools.h"
 #include "bt_tools.h"
 #include "sys_info.h"
@@ -99,6 +100,7 @@ void abrirTela(int menuIdx) {
   switch (tela) {
     case TELA_WIFI_SCAN:  telaWifiScan();     break;
     case TELA_WIFI_MON:   telaWifiMon();      break;
+    case TELA_WIFI_HACK:  telaWifiHackMenu(); break;
     case TELA_BT_SCAN:    telaBtScan();       break;
     case TELA_SYS_INFO:   telaSysInfo();      break;
     case TELA_FILES:      telaFiles();        break;
@@ -142,6 +144,7 @@ void onBtn1Short() {
   switch (telaAtual) {
     case TELA_MENU:      menuNext();          break;
     case TELA_WIFI_SCAN: wifiScrollNext();    break;
+    case TELA_WIFI_HACK: wifiHackScrollNext();break;
     case TELA_BT_SCAN:   btScrollNext();      break;
     case TELA_FILES:     telaFilesScroll(1);  break;
     #if FEATURE_TERMINAL
@@ -163,6 +166,10 @@ void onBtn1Long() {
 void onBtn2Short() {
   if (telaAtual == TELA_MENU) {
     menuSelect();
+  } else if (telaAtual == TELA_WIFI_SCAN) {
+    wifiToggleSelect();
+  } else if (telaAtual == TELA_WIFI_HACK) {
+    wifiHackExecute();
   } else if (telaAtual == TELA_FILES) {
     telaFilesOpen();
   } else if (telaAtual == TELA_CONFIG) {
@@ -187,6 +194,7 @@ void setup() {
   // Garantir CPU a 240 MHz
   setCpuFrequencyMhz(240);
 
+  Serial.setRxBufferSize(4096); // Evitar overflow durante uploads binários pesados
   Serial.begin(115200);
   Serial.println();
   Serial.println("══════════════════════════════════");
@@ -320,6 +328,7 @@ void loop() {
     #endif
     case TELA_WIFI_SCAN: telaWifiScanUpdate();   break;
     case TELA_WIFI_MON:  telaWifiMonUpdate();    break;
+    case TELA_WIFI_HACK: wifiHackLoop();         break;
     case TELA_BT_SCAN:   telaBtScanUpdate();     break;
     case TELA_SYS_INFO:  telaSysInfoUpdate();    break;
     #if FEATURE_TERMINAL

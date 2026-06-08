@@ -3,6 +3,7 @@
 
 #if FEATURE_LITTLEFS
 #include <LittleFS.h>
+#include <WiFi.h>
 
 // ══════════════════════════════════════════════════════════
 //  serial_fs.h — Transferência de arquivos via Serial
@@ -163,7 +164,19 @@ static void sfsHandleFree() {
   Serial.print(">>FREE ");
   Serial.print(LittleFS.totalBytes() - LittleFS.usedBytes());
   Serial.print(" / ");
-  Serial.println(LittleFS.totalBytes());
+  Serial.print(LittleFS.totalBytes());
+}
+
+// ── Informações do Sistema (SYSINFO) ──────────────────────
+static void sfsHandleSysInfo() {
+  sfsInit();
+  uint32_t freeHeap = ESP.getFreeHeap();
+  uint32_t uptime = millis() / 1000;
+  int wifiStatus = (WiFi.status() == WL_CONNECTED) ? 1 : 0;
+  uint32_t freeFs = LittleFS.totalBytes() - LittleFS.usedBytes();
+  uint32_t totalFs = LittleFS.totalBytes();
+
+  Serial.printf(">>SYSINFO %lu %lu %d %lu %lu\n", freeHeap, uptime, wifiStatus, freeFs, totalFs);
 }
 
 // ═══════════════════════════════════════
@@ -211,6 +224,11 @@ static bool sfsProcessLine(const char* line) {
 
   if (strcmp(cmd, "FREE") == 0) {
     sfsHandleFree();
+    return true;
+  }
+
+  if (strcmp(cmd, "SYSINFO") == 0) {
+    sfsHandleSysInfo();
     return true;
   }
 

@@ -50,6 +50,13 @@ static char     txtFileName[28] = "";
 #define TXT_VISIBLE  ((ALTURA - HEADER_H - FOOTER_H - 4) / 10)
 
 // ═══════════════════════════════════════
+//  DADOS — Viewer de Mídia
+// ═══════════════════════════════════════
+
+static bool     imgViewing   = false;
+static char     imgFileName[28] = "";
+
+// ═══════════════════════════════════════
 //  DADOS — Menu de Contexto
 // ═══════════════════════════════════════
 
@@ -112,6 +119,20 @@ static bool fileIsTxt(const char* name) {
           (name[len-3] == 't' || name[len-3] == 'T') &&
           (name[len-2] == 'x' || name[len-2] == 'X') &&
           (name[len-1] == 't' || name[len-1] == 'T'));
+}
+
+static bool fileIsImg(const char* name) {
+  int len = strlen(name);
+  if (len < 5) return false;
+  if (name[len-4] != '.') return false;
+  
+  char c1 = tolower(name[len-3]);
+  char c2 = tolower(name[len-2]);
+  char c3 = tolower(name[len-1]);
+  
+  if (c1 == 'b' && c2 == 'm' && c3 == 'p') return true;
+  
+  return false;
 }
 
 static bool fileLoadTxt(const char* name) {
@@ -205,6 +226,98 @@ static void txtDrawViewer() {
     tft.drawFastVLine(LARGURA - 3, barY, barH, COR_CINZA_DIM);
     tft.fillRect(LARGURA - 4, thumbY, 3, thumbH, COR_NEON_PINK);
   }
+}
+
+// ═══════════════════════════════════════
+//  VIEWER DE IMAGEM
+// ═══════════════════════════════════════
+
+static void imgDrawViewer() {
+  tft.fillScreen(COR_FUNDO);
+
+  #if FEATURE_LITTLEFS
+  if (!lfsReady) return;
+
+  char path[32];
+  snprintf(path, sizeof(path), "/%s", imgFileName);
+  File f = LittleFS.open(path, "r");
+  if (!f) {
+    tft.setTextColor(COR_DANGER);
+    tft.setCursor(4, 4);
+    tft.print("Erro ao abrir imagem");
+    ui_drawFooter(imgFileName, "BTN2:VOLTAR");
+    return;
+  }
+
+  int drawH = ALTURA; // Permitir preencher toda a tela
+  
+  // BMP Parser Robusto (24-bit ou 16-bit RGB565)
+  uint8_t header[54];
+  if (f.read(header, 54) == 54 && header[0] == 'B' && header[1] == 'M') {
+    uint32_t dataOffset = header[10] | (header[11] << 8) | (header[12] << 16) | (header[13] << 24);
+    int32_t bmpWidth  = header[18] | (header[19] << 8) | (header[20] << 16) | (header[21] << 24);
+    int32_t bmpHeight = header[22] | (header[23] << 8) | (header[24] << 16) | (header[25] << 24);
+    uint16_t bpp      = header[28] | (header[29] << 8);
+    
+    bool flip = true;
+    if (bmpHeight < 0) {
+      bmpHeight = -bmpHeight;
+      flip = false;
+    }
+    
+    if (bpp == 24 || bpp == 16) {
+      f.seek(dataOffset);
+      
+      uint32_t rowSize = (bmpWidth * bpp / 8 + 3) & ~3;
+      uint8_t* rowData = (uint8_t*)malloc(rowSize);
+      uint16_t* drawRow = (uint16_t*)malloc(bmpWidth * 2);
+      
+      int offsetX = (bmpWidth < LARGURA) ? (LARGURA - bmpWidth) / 2 : 0;
+      int offsetY = (bmpHeight < drawH) ? (drawH - bmpHeight) / 2 : 0;
+      int drawWidth = min((int)bmpWidth, (int)LARGURA);
+
+      if (rowData && drawRow) {
+        for (int row = 0; row < bmpHeight; row++) {
+          f.read(rowData, rowSize);
+          
+          int yPos = flip ? (bmpHeight - 1 - row) : row;
+          yPos += offsetY;
+
+          // Cortar as partes da imagem que passarem do topo ou do fundo da tela
+          if (yPos >= drawH || yPos < 0) continue;
+          
+          for (int col = 0; col < drawWidth; col++) {
+            if (bpp == 24) {
+              uint8_t b = rowData[col * 3];
+              uint8_t g = rowData[col * 3 + 1];
+              uint8_t r = rowData[col * 3 + 2];
+              drawRow[col] = tft.color565(r, g, b);
+            } else if (bpp == 16) {
+              drawRow[col] = ((uint16_t*)rowData)[col];
+            }
+          }
+          
+          tft.drawRGBBitmap(offsetX, yPos, drawRow, drawWidth, 1);
+        }
+      }
+      if (rowData) free(rowData);
+      if (drawRow) free(drawRow);
+    } else {
+      tft.setTextColor(COR_DANGER);
+      tft.setCursor(4, 4);
+      tft.print("Erro: Use BMP 24-bit (cores)");
+    }
+  } else {
+    tft.setTextColor(COR_DANGER);
+    tft.setCursor(4, 4);
+    tft.print("Erro: Header BMP Invalido");
+  }
+  
+  f.close();
+  #endif
+
+  // Desenha o footer SOBRE a imagem para o usuário poder sair
+  ui_drawFooter(imgFileName, "BTN2:VOLTAR");
 }
 
 // ═══════════════════════════════════════
@@ -312,6 +425,9 @@ static void fileDrawList() {
     } else if (fileIsTxt(fileList[idx].name)) {
       tft.setTextColor(COR_NEON_GREEN);
       tft.print("[T] ");
+    } else if (fileIsImg(fileList[idx].name)) {
+      tft.setTextColor(COR_NEON_CYAN);
+      tft.print("[I] ");
     } else {
       tft.setTextColor(COR_CINZA_DIM);
       tft.print("    ");
@@ -371,6 +487,8 @@ static void fileShowInfo() {
     tft.print("Diretorio");
   else if (fileIsTxt(fileList[fileSel].name))
     tft.print("Texto (.txt)");
+  else if (fileIsImg(fileList[fileSel].name))
+    tft.print("Imagem (Media)");
   else
     tft.print("Arquivo");
 
@@ -425,8 +543,14 @@ static void ctxExecute() {
           txtDrawViewer();
           return;
         }
+      } else if (fileIsImg(fileList[fileSel].name)) {
+        strncpy(imgFileName, fileList[fileSel].name, 27);
+        imgFileName[27] = '\0';
+        imgViewing = true;
+        imgDrawViewer();
+        return;
       }
-      // Se não é .txt, mostrar info
+      // Se não é suportado nativamente, mostrar info
       fileShowInfo();
       break;
 
@@ -454,6 +578,7 @@ void telaFiles() {
   ui_drawFooter("BTN1:NAVEGAR", "BTN2:MENU");
 
   txtViewing = false;
+  imgViewing = false;
   ctxOpen    = false;
   fileInitFS();
   fileSel    = 0;
@@ -477,6 +602,10 @@ void telaFilesScroll(int dir) {
     if (txtScroll > maxScroll) txtScroll = 0;
     txtDrawViewer();
     return;
+  }
+
+  if (imgViewing) {
+    return; // Nenhuma ação de scroll no visualizador de imagem por enquanto
   }
 
   if (ctxOpen) {
@@ -507,6 +636,11 @@ void telaFilesOpen() {
     telaFiles();
     return;
   }
+  if (imgViewing) {
+    imgViewing = false;
+    telaFiles();
+    return;
+  }
 
   if (ctxOpen) {
     // Executar ação selecionada
@@ -529,5 +663,6 @@ void telaFilesUpdate()        {}
 void telaFilesScroll(int)     {}
 void telaFilesOpen()          {}
 static bool txtViewing = false;
+static bool imgViewing = false;
 static bool ctxOpen    = false;
 #endif

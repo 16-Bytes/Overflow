@@ -24,6 +24,8 @@ struct WifiEntry {
   int      rssi;
   char     enc[5];     // OPEN, WPA, WPA2, ENC
   uint8_t  channel;
+  uint8_t  bssid[6];
+  bool     selected;
 };
 
 static WifiEntry   wifiList[WIFI_MAX_RESULTS];
@@ -53,6 +55,8 @@ static void wifiLoadDemo() {
     strncpy(wifiList[i].enc, demo[i].e, 4);
     wifiList[i].enc[4]   = '\0';
     wifiList[i].channel  = demo[i].c;
+    memset(wifiList[i].bssid, 0, 6);
+    wifiList[i].selected = false;
   }
 }
 
@@ -90,6 +94,9 @@ static void wifiDoScan() {
       wifiList[i].ssid[20] = '\0';
       wifiList[i].rssi     = WiFi.RSSI(i);
       wifiList[i].channel  = WiFi.channel(i);
+      uint8_t* mac = WiFi.BSSID(i);
+      if (mac) memcpy(wifiList[i].bssid, mac, 6);
+      wifiList[i].selected = false;
 
       switch (WiFi.encryptionType(i)) {
         case WIFI_AUTH_OPEN:       strcpy(wifiList[i].enc, "OPEN"); break;
@@ -154,7 +161,7 @@ static void wifiDrawResults() {
     int y   = startY + i * lineH;
     bool sel = (idx == wifiSel);
 
-    // Fundo selecionado
+    // Fundo selecionado (navegação)
     if (sel) {
       tft.fillRect(0, y, LARGURA, lineH, COR_ITEM_SEL);
       tft.fillRect(0, y, 3, lineH, COR_NEON_GREEN);
@@ -162,10 +169,17 @@ static void wifiDrawResults() {
 
     tft.setTextSize(1);
 
-    // SSID
-    tft.setTextColor(sel ? COR_BRANCO : COR_CINZA);
-    tft.setCursor(6, y + 4);
-    tft.print(wifiList[idx].ssid);
+    // SSID (verde/vermelho se marcado para ataque)
+    if (wifiList[idx].selected) {
+      tft.setTextColor(COR_DANGER);
+      tft.setCursor(6, y + 4);
+      tft.print("* ");
+      tft.print(wifiList[idx].ssid);
+    } else {
+      tft.setTextColor(sel ? COR_BRANCO : COR_CINZA);
+      tft.setCursor(6, y + 4);
+      tft.print(wifiList[idx].ssid);
+    }
 
     // Layout compacto TTGO — RSSI numérico e tipo de encriptação
     tft.setTextColor(COR_CINZA_DIM);
@@ -203,6 +217,12 @@ void wifiScrollNext() {
   if (wifiSel < wifiScroll)               wifiScroll = wifiSel;
   if (wifiSel >= wifiScroll + maxVis)     wifiScroll = wifiSel - maxVis + 1;
 
+  wifiDrawResults();
+}
+
+void wifiToggleSelect() {
+  if (wifiCount <= 0) return;
+  wifiList[wifiSel].selected = !wifiList[wifiSel].selected;
   wifiDrawResults();
 }
 
