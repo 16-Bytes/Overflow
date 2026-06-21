@@ -91,10 +91,9 @@ static void btDoScan() {
       if (name.length() > 17) name = name.substring(0, 17);
       strncpy(btDevices[btCount].name, name.c_str(), 17);
     } else {
-      // Sem nome — mostrar últimos octetos do MAC
+      // Sem nome — mostrar prefixo + início do MAC
       String addr = dev.getAddress().toString().c_str();
-      String shortMac = addr.substring(addr.length() - 8);  // "DD:EE:FF"
-      snprintf(btDevices[btCount].name, 17, "[%s]", shortMac.c_str());
+      snprintf(btDevices[btCount].name, 17, "<%s>", addr.substring(0, 11).c_str());
     }
     btDevices[btCount].name[17] = '\0';
     btDevices[btCount].rssi = dev.getRSSI();
@@ -124,7 +123,7 @@ static void btDoScan() {
 
 static void btDrawResults() {
   int startY = CONTENT_Y;
-  int lineH  = LIST_ITEM_H;
+  int lineH  = LIST_ITEM_H + 4;  // 20px por item
 
   tft.fillRect(0, startY, LARGURA, CONTENT_H, COR_FUNDO);
 
@@ -132,12 +131,14 @@ static void btDrawResults() {
   tft.setTextSize(1);
   tft.setTextColor(btIsDemo ? COR_NEON_YELLOW : COR_NEON_PURPLE);
   tft.setCursor(4, startY + 2);
-  char cBuf[25];
-  sprintf(cBuf, "%d disp. %s", btCount, btIsDemo ? "[DEMO]" : "[REAL]");
+  char cBuf[28];
+  sprintf(cBuf, "%d dispositivos  %s", btCount, btIsDemo ? "[DEMO]" : "[REAL]");
   tft.print(cBuf);
-  startY += 12;
+  startY += 13;
+  tft.drawFastHLine(0, startY, LARGURA, COR_CINZA_DIM);
+  startY += 2;
 
-  int adjustedMax = (CONTENT_H - 12) / lineH;
+  int adjustedMax = (CONTENT_H - 18) / lineH;
   int visCount = min(adjustedMax, btCount - btScroll);
 
   for (int i = 0; i < visCount; i++) {
@@ -146,24 +147,31 @@ static void btDrawResults() {
     bool sel = (idx == btSel);
 
     if (sel) {
-      tft.fillRect(0, y, LARGURA, lineH, COR_ITEM_SEL);
-      tft.fillRect(0, y, 3, lineH, COR_NEON_PURPLE);
+      tft.fillRect(0, y, LARGURA, lineH - 1, COR_ITEM_SEL);
+      tft.fillRect(0, y, 3, lineH - 1, COR_NEON_PURPLE);
     }
 
     tft.setTextSize(1);
 
-    // Nome
+    // Nome (linha 1)
     tft.setTextColor(sel ? COR_BRANCO : COR_CINZA);
-    tft.setCursor(6, y + 4);
+    tft.setCursor(8, y + 2);
     tft.print(btDevices[idx].name);
 
-    // RSSI + MAC no lado direito
+    // MAC (linha 2 — aparece sempre, pequeno)
     tft.setTextColor(COR_CINZA_DIM);
-    char infoBuf[16];
-    sprintf(infoBuf, "%ddB", btDevices[idx].rssi);
-    int iw = strlen(infoBuf) * 6;
-    tft.setCursor(LARGURA - iw - 4, y + 4);
-    tft.print(infoBuf);
+    tft.setCursor(8, y + 11);
+    tft.print(btDevices[idx].addr);
+
+    // RSSI no lado direito
+    char rssiStr[8];
+    sprintf(rssiStr, "%ddB", btDevices[idx].rssi);
+    int rw = strlen(rssiStr) * 6;
+    tft.setTextColor(sel ? COR_NEON_PURPLE : COR_CINZA_DIM);
+    tft.setCursor(LARGURA - rw - 3, y + 2);
+    tft.print(rssiStr);
+
+    tft.drawFastHLine(4, y + lineH - 1, LARGURA - 8, COR_CINZA_DIM);
   }
 }
 

@@ -74,8 +74,9 @@ extern OverflowDisplay tft;
 enum TelaID {
   TELA_MENU = 0,
   TELA_WIFI_SCAN,
-  TELA_WIFI_MON,
+  // TELA_WIFI_MON removido — era captura simulada falsa
   TELA_WIFI_HACK,
+  TELA_REPEATER,    // Repetidor STA→AP
   TELA_BT_SCAN,
   TELA_SYS_INFO,
   TELA_FILES,
@@ -100,6 +101,7 @@ enum IconeID {
   ICONE_GEAR,
   ICONE_TERMINAL,
   ICONE_POWER,
+  ICONE_REPEATER,   // antena AP
   ICONE_COUNT
 };
 

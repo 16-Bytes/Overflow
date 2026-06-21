@@ -218,7 +218,53 @@ static void netLoop() {
 }
 
 #else
-// ── Stubs ─────────────────────────────────────────────────
+// ── Stubs (FEATURE_WEB_SERVER desligado) ─────────────────────────
+#ifdef FEATURE_OTA
+// OTA Standalone — sem WebServer, via Wi-Fi direto
+#include <WiFi.h>
+#include <ArduinoOTA.h>
+
+static bool otaStarted = false;
+
+static void netInit() {
+  // OTA standalone: só inicia quando STA estiver conectado
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("> OTA: aguardando WiFi...");
+    return;
+  }
+  if (otaStarted) return;
+
+  ArduinoOTA.setHostname(OTA_HOSTNAME);
+  ArduinoOTA.setPassword(OTA_PASSWORD);
+
+  ArduinoOTA.onStart([]() {
+    String t = (ArduinoOTA.getCommand() == U_FLASH) ? "firmware" : "filesystem";
+    Serial.println("> OTA: Iniciando update de " + t);
+  });
+  ArduinoOTA.onEnd([]() {
+    Serial.println("\n> OTA: Completo! Reiniciando...");
+  });
+  ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
+    Serial.printf("> OTA: %u%%\r", (progress * 100) / total);
+  });
+  ArduinoOTA.onError([](ota_error_t err) {
+    Serial.printf("> OTA ERRO [%u]\n", err);
+  });
+
+  ArduinoOTA.begin();
+  otaStarted = true;
+  Serial.printf("> OTA: pronto em %s.local\n", OTA_HOSTNAME);
+}
+
+static void netLoop() {
+  if (otaStarted) ArduinoOTA.handle();
+  // Tenta iniciar OTA se WiFi ficou disponível após o boot
+  else if (WiFi.status() == WL_CONNECTED) netInit();
+}
+
+#else  // sem OTA e sem WebServer
 static void netInit() {}
 static void netLoop() {}
-#endif
+#endif  // FEATURE_OTA
+
+#endif  // FEATURE_WEB_SERVER

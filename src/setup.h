@@ -65,15 +65,22 @@
 
 // ── Features Avançadas (descomente para habilitar) ────────
 //    Cada feature adiciona ~50-200KB ao firmware.
+#define FEATURE_REPEATER     1   // repetidor WiFi STA→AP (lê wifi.txt + ap.txt)
+#define FEATURE_OTA          1   // atualização Over-The-Air (standalone, sem web)
 // #define FEATURE_WEB_SERVER   1   // servidor web + dashboard
-// #define FEATURE_OTA          1   // atualização Over-The-Air (requer web)
 // #define FEATURE_BLE_UART     1   // porta serial BLE (Nordic UART)
 
 // ══════════════════════════════════════════════════════════
 //  CONFIGURAÇÃO WiFi
 // ══════════════════════════════════════════════════════════
 
-// ── Access Point (AP) — quando FEATURE_WEB_SERVER ativo ──
+// ── Repetidor AP — credenciais padrão (lidas de /ap.txt se existir) ──
+#define REPEATER_AP_SSID_DEFAULT   "Intranet-Personal"
+#define REPEATER_AP_PASS_DEFAULT   "#personalnetwork!123"
+#define REPEATER_AP_CHANNEL        6
+#define REPEATER_AP_MAX_CLIENTS    4
+
+// ── Access Point legado (FEATURE_WEB_SERVER) ──────────────
 #define WIFI_AP_SSID        "OVERFLOW"
 #define WIFI_AP_PASS        ""          // vazio = rede aberta
 #define WIFI_AP_CHANNEL     6
@@ -99,6 +106,12 @@
 #define GLITCH_MAX_INTERVAL 10000   // ms máximo entre glitches
 #define CURSOR_BLINK_MS     500     // ms para piscar cursor
 #define TERMINAL_TYPE_MS    30      // ms entre chars no terminal
+
+// ── GESTÃO DE ENERGIA — Inatividade ──────────────────────
+#define INACTIVITY_DIM_MS   30000   // 30s → reduz brilho
+#define INACTIVITY_SLEEP_MS 60000   // 60s → deep sleep
+#define BRIGHTNESS_DIM      60      // brilho reduzido (0-255)
+#define BRIGHTNESS_FULL     255     // brilho máximo
 
 // ══════════════════════════════════════════════════════════
 //  DEEP SLEEP / SUSPENDER

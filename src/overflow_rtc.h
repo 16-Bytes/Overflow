@@ -2,82 +2,51 @@
 #include "config.h"
 
 // ══════════════════════════════════════════════════════════
-//  overflow_rtc.h — Relógio em Tempo Real via NTP
+//  overflow_rtc.h — Relógio em Tempo Real via NTP (puro)
 //
-//  Obtém o fuso horário automaticamente via IP (worldtimeapi)
-//  e configura o NTP em background.
+//  Usa configTime() diretamente com fuso BRT (UTC-3).
+//  Sem HTTPClient, sem ArduinoJson, sem dependência externa.
+//  Sincroniza direto com pool.ntp.org em background (RTOS).
 // ══════════════════════════════════════════════════════════
 
 #if FEATURE_RTC
 #include <time.h>
-#include <HTTPClient.h>
-#include <ArduinoJson.h>
 #include <WiFi.h>
 
 static bool rtcSynced = false;
 
-// ── Iniciar sincronização NTP baseada em localização ──────
+// ── Iniciar sincronização NTP (puro, sem GeoIP) ───────────
 static void rtcInit() {
-  if (WiFi.status() != WL_CONNECTED) {
-    return;
-  }
+  if (WiFi.status() != WL_CONNECTED) return;
 
-  Serial.println("> Obtendo timezone via IP...");
-  
-  HTTPClient http;
-  // Endpoint HTTP (sem SSL para maior velocidade e compatibilidade)
-  http.begin("http://worldtimeapi.org/api/ip");
-  http.setTimeout(3000); // 3 segundos timeout
-  
-  int httpCode = http.GET();
-  if (httpCode == HTTP_CODE_OK) {
-    String payload = http.getString();
-    
-    // Alocar documento JSON
-    JsonDocument doc;
-    DeserializationError error = deserializeJson(doc, payload);
-    
-    if (!error) {
-      long raw_offset = doc["raw_offset"] | 0;
-      long dst_offset = doc["dst_offset"] | 0;
-      
-      // Configurar o cliente NTP do ESP32 (roda no background do RTOS)
-      configTime(raw_offset, dst_offset, "pool.ntp.org", "time.nist.gov");
-      rtcSynced = true;
-      Serial.println("> RTC/NTP Configurado com sucesso!");
-    } else {
-      Serial.println("> Erro ao parsear JSON. Usando fallback BRT.");
-      configTime(-3 * 3600, 0, "pool.ntp.org", "time.nist.gov");
-      rtcSynced = true;
-    }
-  } else {
-    Serial.printf("> Erro no HTTP GET do timezone: %d. Usando fallback BRT.\n", httpCode);
-    configTime(-3 * 3600, 0, "pool.ntp.org", "time.nist.gov");
-    rtcSynced = true;
-  }
-  
-  http.end();
+  // UTC-3 (BRT) fixo — sem requisição HTTP extra
+  // pool.ntp.org → time.google.com → time.cloudflare.com
+  configTime(-3 * 3600, 0,
+             "pool.ntp.org",
+             "time.google.com",
+             "time.cloudflare.com");
+
+  rtcSynced = true;
+  Serial.println("> RTC: NTP configurado (BRT UTC-3)");
 }
 
 // ── Verificar se o tempo local já foi sincronizado ────────
 static bool rtcIsSynced() {
   if (!rtcSynced) return false;
-  
   struct tm timeinfo;
-  // Checagem rápida
-  if (!getLocalTime(&timeinfo, 10)) {
-    return false;
-  }
-  // Se o ano for maior que 2020 (tm_year conta a partir de 1900)
-  return timeinfo.tm_year > 120;
+  if (!getLocalTime(&timeinfo, 10)) return false;
+  return timeinfo.tm_year > 120;  // > 2020
 }
 
-// ── Obter a string de hora formatada HH:MM:SS (com : piscante) ─
+// ── Obter string de hora "HH:MM" ou "HH MM" (: pisca) ────
 static void rtcGetTimeString(char* buf, int maxLen) {
   struct tm timeinfo;
   if (getLocalTime(&timeinfo, 10)) {
     char sep = (millis() % 1000 > 500) ? ':' : ' ';
-    snprintf(buf, maxLen, "%02d%c%02d%c%02d", timeinfo.tm_hour, sep, timeinfo.tm_min, sep, timeinfo.tm_sec);
+    snprintf(buf, maxLen, "%02d%c%02d%c%02d",
+             timeinfo.tm_hour, sep,
+             timeinfo.tm_min,  sep,
+             timeinfo.tm_sec);
   } else {
     snprintf(buf, maxLen, "--:--:--");
   }

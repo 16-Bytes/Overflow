@@ -16,88 +16,26 @@
 #endif
 
 // ══════════════════════════════════════════════════════════
-//  telas.h — Tela de CONFIG com toggles REAIS
-//  Target: TTGO T-Display — 2 botões (GPIO 35 e GPIO 0)
+//  telas.h — Telas de CONFIG, BT toggle e WiFi connect
 //
-//  Permite ligar/desligar hardware WiFi e BT,
-//  conectar WiFi via wifi.txt, e ver status.
+//  NOTA: wifiSSID, wifiPass, wifiIP, wifiConnected,
+//        wifiBootConnect() e wifiReadConfig() estão em
+//        wifi_tools.h (incluído antes deste arquivo).
 // ══════════════════════════════════════════════════════════
 
 extern RuntimeFlags rtFlags;
 
-// ═══════════════════════════════════════
-//  WiFi — Conectar via arquivo wifi.txt
-// ═══════════════════════════════════════
+// ── wifiConnected / wifiIP / wifiSSID vêm de wifi_tools.h ─
 
-static bool wifiConnected = false;
-static char wifiSSID[33]  = "";
-static char wifiPass[65]  = "";
-static char wifiIP[20]    = "";
-
-static bool wifiReadConfig() {
-  #if FEATURE_LITTLEFS
-  if (!LittleFS.begin(false)) return false;
-
-  File f = LittleFS.open("/wifi.txt", "r");
-  if (!f) return false;
-
-  // Linha 1 = SSID
-  String ssid = f.readStringUntil('\n');
-  ssid.trim();
-  if (ssid.length() == 0 || ssid == "MEU_SSID") {
-    f.close();
-    return false;  // Arquivo não configurado
-  }
-  strncpy(wifiSSID, ssid.c_str(), 32);
-  wifiSSID[32] = '\0';
-
-  // Linha 2 = Senha
-  String pass = f.readStringUntil('\n');
-  pass.trim();
-  strncpy(wifiPass, pass.c_str(), 64);
-  wifiPass[64] = '\0';
-
-  f.close();
-  return true;
-  #else
-  return false;
-  #endif
-}
-
-static void wifiBootConnect() {
-  #if FEATURE_WIFI
-  if (wifiReadConfig()) {
-    WiFi.mode(WIFI_STA);
-    WiFi.begin(wifiSSID, wifiPass);
-    
-    unsigned long start = millis();
-    // 3 segundos de timeout para ser "bem rapido" no boot
-    while (WiFi.status() != WL_CONNECTED && millis() - start < 3000) {
-      delay(50);
-      yield();
-    }
-    
-    if (WiFi.status() == WL_CONNECTED) {
-      wifiConnected = true;
-      snprintf(wifiIP, 20, "%s", WiFi.localIP().toString().c_str());
-      rtFlags.wifiEnabled = true;
-      // Iniciar sincronização de hora em seguida
-      rtcInit();
-    } else {
-      WiFi.disconnect(true);
-    }
-  }
-  #endif
-}
-
+// ── Conectar via wifi.txt (chamado pelo CONFIG) ───────────
 static void wifiDoConnect() {
+  #if FEATURE_WIFI
   if (!wifiReadConfig()) {
-    // Mostrar erro na tela
     tft.fillRect(0, CONTENT_Y, LARGURA, CONTENT_H, COR_FUNDO);
     tft.setTextSize(1);
     tft.setTextColor(COR_DANGER);
     tft.setCursor(4, CONTENT_Y + 4);
-    tft.print("> Edite wifi.txt");
+    tft.print("> Edite /wifi.txt");
     tft.setTextColor(COR_CINZA);
     tft.setCursor(4, CONTENT_Y + 16);
     tft.print("Linha 1: SSID");
@@ -107,7 +45,6 @@ static void wifiDoConnect() {
     return;
   }
 
-  // Mostrar progresso
   tft.fillRect(0, CONTENT_Y, LARGURA, CONTENT_H, COR_FUNDO);
   tft.setTextSize(1);
   tft.setTextColor(COR_NEON_GREEN);
@@ -119,18 +56,14 @@ static void wifiDoConnect() {
   tft.setTextColor(COR_BRANCO);
   tft.print(wifiSSID);
 
-  // Conectar
-  #if FEATURE_WIFI
   rtFlags.wifiEnabled = true;
   WiFi.mode(WIFI_STA);
   WiFi.begin(wifiSSID, wifiPass);
 
-  // Esperar conexão (max 10 segundos)
   int dots = 0;
   unsigned long start = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - start < 10000) {
-    delay(500);
-    yield();
+    delay(500); yield();
     tft.setTextColor(COR_NEON_GREEN);
     tft.setCursor(4 + 15 * 6 + dots * 6, CONTENT_Y + 4);
     tft.print(".");
@@ -147,29 +80,25 @@ static void wifiDoConnect() {
     tft.print("> Conectado!");
     tft.setTextColor(COR_BRANCO);
     tft.setCursor(4, CONTENT_Y + 16);
-    tft.print("IP: ");
-    tft.print(wifiIP);
-    
-    // Tentar pegar a hora se não estiver sincronizada ainda
+    tft.print("IP: "); tft.print(wifiIP);
+
     if (!rtcIsSynced()) {
-       tft.setTextColor(COR_CINZA);
-       tft.setCursor(4, CONTENT_Y + 28);
-       tft.print("Sincronizando relogio...");
-       rtcInit();
+      tft.setTextColor(COR_CINZA);
+      tft.setCursor(4, CONTENT_Y + 28);
+      tft.print("Sincronizando relogio...");
+      rtcInit();
     }
-    
     delay(2000);
   } else {
     wifiConnected = false;
     strcpy(wifiIP, "");
-
     tft.fillRect(0, CONTENT_Y, LARGURA, CONTENT_H, COR_FUNDO);
     tft.setTextColor(COR_DANGER);
     tft.setCursor(4, CONTENT_Y + 4);
     tft.print("> Falha na conexao");
     tft.setTextColor(COR_CINZA);
     tft.setCursor(4, CONTENT_Y + 16);
-    tft.print("Verifique wifi.txt");
+    tft.print("Verifique /wifi.txt");
     WiFi.disconnect(true);
     delay(2000);
   }
@@ -271,7 +200,6 @@ static void cfgBuildItems() {
   cfgCount++;
 }
 
-// ── Status text por item ──────────────────────────────────
 static void cfgGetStatus(int idx, char* buf, int bufLen) {
   switch (cfgItems[idx].action) {
     case CFG_TOGGLE_WIFI:
@@ -284,11 +212,7 @@ static void cfgGetStatus(int idx, char* buf, int bufLen) {
       snprintf(buf, bufLen, "%s", wifiConnected ? "OK" : "---");
       break;
     case CFG_INFO_IP:
-      if (wifiConnected && strlen(wifiIP) > 0) {
-        snprintf(buf, bufLen, "%s", wifiIP);
-      } else {
-        snprintf(buf, bufLen, "N/A");
-      }
+      snprintf(buf, bufLen, "%s", (wifiConnected && strlen(wifiIP) > 0) ? wifiIP : "N/A");
       break;
     case CFG_INFO_HEAP:
       snprintf(buf, bufLen, "%luKB", (unsigned long)(ESP.getFreeHeap() / 1024));
@@ -302,17 +226,13 @@ static void cfgGetStatus(int idx, char* buf, int bufLen) {
 static void cfgDrawList() {
   int startY = CONTENT_Y + 2;
   int lineH  = LIST_ITEM_H + 4;
-  int maxVis = CONTENT_H / lineH;
 
   tft.fillRect(0, CONTENT_Y, LARGURA, CONTENT_H, COR_FUNDO);
 
-  // Header info
   tft.setTextSize(1);
   tft.setTextColor(COR_CINZA_DIM);
   tft.setCursor(4, startY);
-  tft.print(OS_NAME);
-  tft.print(" ");
-  tft.print(OS_VERSION);
+  tft.print(OS_NAME " " OS_VERSION);
   startY += 11;
   tft.drawFastHLine(4, startY - 1, LARGURA - 8, COR_CINZA_DIM);
 
@@ -330,13 +250,10 @@ static void cfgDrawList() {
     }
 
     tft.setTextSize(1);
-
-    // Label
     tft.setTextColor(sel ? COR_BRANCO : COR_CINZA);
     tft.setCursor(8, y + 5);
     tft.print(cfgItems[idx].label);
 
-    // Status no lado direito
     char statusBuf[20];
     cfgGetStatus(idx, statusBuf, 20);
 
@@ -345,23 +262,19 @@ static void cfgDrawList() {
     bool isOn = (strcmp(statusBuf, "ON") == 0 || strcmp(statusBuf, "OK") == 0);
 
     if (isToggle && sel) {
-      // Toggle visual interativo
       int tw = 28, th = 12;
       int togX = LARGURA - tw - 22;
       int togY = y + 4;
-
       tft.drawRoundRect(togX, togY, tw, th, 6, cfgItems[idx].cor);
       if (isOn) {
         tft.fillCircle(togX + tw - 7, togY + th / 2, 4, cfgItems[idx].cor);
       } else {
         tft.fillCircle(togX + 7, togY + th / 2, 4, COR_CINZA_DIM);
       }
-
       tft.setTextColor(isOn ? cfgItems[idx].cor : COR_CINZA_DIM);
       tft.setCursor(LARGURA - 18, y + 5);
       tft.print(isOn ? "ON" : "OF");
     } else {
-      // Valor estático
       int sw = strlen(statusBuf) * 6;
       tft.setTextColor(isOn ? cfgItems[idx].cor : COR_CINZA);
       tft.setCursor(LARGURA - sw - 6, y + 5);
@@ -380,7 +293,6 @@ void telaConfig() {
   tft.fillScreen(COR_FUNDO);
   ui_drawHeader("CONFIG");
   ui_drawFooter("BTN1:NAVEGAR", "BTN2:ACAO");
-
   cfgSel    = 0;
   cfgScroll = 0;
   cfgBuildItems();
@@ -415,21 +327,17 @@ void cfgToggle() {
       break;
 
     case CFG_TOGGLE_BT:
-      if (rtFlags.btEnabled) {
-        btDoDisable();
-      } else {
-        btDoEnable();
-      }
+      if (rtFlags.btEnabled) btDoDisable();
+      else                   btDoEnable();
       break;
 
     case CFG_CONNECT_WIFI:
       wifiDoConnect();
-      // Redesenhar config após conexão
       telaConfig();
       return;
 
     default:
-      return;  // Itens info não fazem nada
+      return;
   }
 
   cfgDrawList();

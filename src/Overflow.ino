@@ -9,6 +9,27 @@
 //    BTN2 (GPIO 0)  = abrir / voltar
 //
 //  Toda configuração está em setup.h
+//
+//  Arquitetura (FSM + FreeRTOS Dual-Core):
+//  ┌─────────────────────────────────────────┐
+//  │  Core 1 (loop Arduino)                  │
+//  │  UI · Botões · Display · NTP · OTA      │
+//  ├─────────────────────────────────────────┤
+//  │  Core 0 (FreeRTOS Tasks)                │
+//  │  TaskAttack : ataques 802.11 @ 100Hz    │
+//  │  TaskScan   : WiFi scan assíncrono      │
+//  └─────────────────────────────────────────┘
+//
+//  Estado do firmware (FSM):
+//  TELA_MENU → TELA_WIFI_SCAN
+//            → TELA_WIFI_HACK
+//            → TELA_REPEATER
+//            → TELA_BT_SCAN
+//            → TELA_SYS_INFO
+//            → TELA_FILES
+//            → TELA_TERMINAL
+//            → TELA_CONFIG
+//            → TELA_SUSPEND
 // ══════════════════════════════════════════════════════════
 
 // ── Módulos do Overflow ──────────────────────────────────
@@ -17,19 +38,27 @@
 #include "overflow_fonts.h"
 #include "ui.h"
 #include "animacao.h"
+#include "overflow_rtc.h"
+#include "overflow_fs.h"
+#include "wifi_tools.h"        // define WifiEntry, wifiList, wifiCount
+#include "overflow_attack_wifi.h" // usa extern WifiEntry (deve vir depois)
+#include "overflow_repeater.h"
 #include "menu.h"
 #include "telas.h"
-#include "telas_hack.h"
-#include "wifi_tools.h"
+#include "telas_hack.h"        // inclui wifi_tools + attack (já via pragma once)
 #include "bt_tools.h"
 #include "sys_info.h"
 #include "file_explorer.h"
 #include "terminal.h"
 #include "power.h"
-#include "overflow_fs.h"
 #include "serial_fs.h"
 #include "overflow_net.h"
 #include "overflow_ble_uart.h"
+
+// ── Botões — OneButton (debounce + long-press + callbacks) ─
+#include <OneButton.h>
+static OneButton btn1(PIN_BTN_MAIN, true, true);  // GPIO 35, active LOW, pullup
+static OneButton btn2(PIN_BTN_AUX,  true, true);  // GPIO 0,  active LOW, pullup
 
 // ── Display — TTGO T-Display (ST7789, SPI não-padrão) ────
 OverflowDisplay tft(&SPI, PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RST);
@@ -43,24 +72,12 @@ RuntimeFlags rtFlags = {
 };
 
 // ═══════════════════════════════════════
-//  ESTADO GLOBAL
+//  ESTADO GLOBAL (FSM)
 // ═══════════════════════════════════════
 
 int telaAtual  = TELA_MENU;
 int menuSel    = 0;
 int menuScroll = 0;
-
-// ── Botão principal (GPIO 35 — direito) ───────────────────
-bool          btn1Prev      = HIGH;
-unsigned long btn1Time      = 0;
-bool          btn1Held      = false;
-bool          btn1LongFired = false;
-
-// ── Botão auxiliar (GPIO 0 — esquerdo) ───────────────────
-bool          btn2Prev      = HIGH;
-unsigned long btn2Time      = 0;
-bool          btn2Held      = false;
-bool          btn2LongFired = false;
 
 // ── Glitch timer ──────────────────────────────────────────
 #if FEATURE_GLITCH_FX
@@ -71,9 +88,37 @@ unsigned long glitchNextTime = 0;
 bool          cursorVisible = false;
 unsigned long cursorTimer   = 0;
 
-// ── Flag de reboot/suspend (para comandos do terminal) ────
-static bool pendingReboot  = false;
-static bool pendingSuspend = false;
+// ═══════════════════════════════════════
+//  FreeRTOS — Tasks do Core 0
+// ═══════════════════════════════════════
+
+static TaskHandle_t hTaskAttack = NULL;
+static TaskHandle_t hTaskScan   = NULL;
+
+// Task de ataque WiFi — roda no Core 0 @ 100Hz
+// Envia pacotes beacon/deauth sem bloquear o display
+static void taskAttackFunc(void* param) {
+  const TickType_t xDelay = pdMS_TO_TICKS(10);  // 100Hz
+  for (;;) {
+    if (currentAttack != ATTACK_NONE) {
+      attackTick();
+    }
+    vTaskDelay(xDelay);
+  }
+}
+
+// Task de scan WiFi — roda no Core 0 quando necessário
+// (O scan assíncrono já não bloqueia, mas esta task
+//  isola qualquer overhead da pilha de rádio do Core 1)
+static void taskScanFunc(void* param) {
+  const TickType_t xDelay = pdMS_TO_TICKS(50);
+  for (;;) {
+    // Task idle — o scan real é gerenciado por telaWifiScanUpdate()
+    // Esta task existe para ter um contexto de stack dedicado no Core 0
+    // para futuras operações pesadas (BLE scan, filesystem heavy ops)
+    vTaskDelay(xDelay);
+  }
+}
 
 // ═══════════════════════════════════════
 //  NAVEGAÇÃO
@@ -99,8 +144,8 @@ void abrirTela(int menuIdx) {
 
   switch (tela) {
     case TELA_WIFI_SCAN:  telaWifiScan();     break;
-    case TELA_WIFI_MON:   telaWifiMon();      break;
     case TELA_WIFI_HACK:  telaWifiHackMenu(); break;
+    case TELA_REPEATER:   telaRepeater();     break;
     case TELA_BT_SCAN:    telaBtScan();       break;
     case TELA_SYS_INFO:   telaSysInfo();      break;
     case TELA_FILES:      telaFiles();        break;
@@ -113,6 +158,11 @@ void abrirTela(int menuIdx) {
 }
 
 void voltarMenu() {
+  // Se havia ataque rodando, para ao sair do modo ofensivo
+  if (telaAtual == TELA_WIFI_HACK && currentAttack != ATTACK_NONE) {
+    stopWiFiAttack();
+  }
+
   anim_reset();
   telaAtual = TELA_MENU;
   ui_transition();
@@ -136,34 +186,40 @@ void menuSelect() {
 }
 
 // ═══════════════════════════════════════
-//  HANDLERS DE BOTÃO
+//  CALLBACKS DE BOTÃO (via OneButton)
 // ═══════════════════════════════════════
 
 // BTN1 (GPIO 35) — navegar / scroll
-void onBtn1Short() {
+static void onBtn1Click() {
+  powerUpdateActivity();  // reset timer de inatividade
+
   switch (telaAtual) {
-    case TELA_MENU:      menuNext();          break;
-    case TELA_WIFI_SCAN: wifiScrollNext();    break;
-    case TELA_WIFI_HACK: wifiHackScrollNext();break;
-    case TELA_BT_SCAN:   btScrollNext();      break;
-    case TELA_FILES:     telaFilesScroll(1);  break;
+    case TELA_MENU:      menuNext();           break;
+    case TELA_WIFI_SCAN: wifiScrollNext();     break;
+    case TELA_WIFI_HACK: wifiHackScrollNext(); break;
+    case TELA_REPEATER:  telaRepeaterToggle(); break;
+    case TELA_BT_SCAN:   btScrollNext();       break;
+    case TELA_FILES:     telaFilesScroll(1);   break;
     #if FEATURE_TERMINAL
-    case TELA_TERMINAL:  termScrollNext();    break;
+    case TELA_TERMINAL:  termScrollNext();     break;
     #endif
-    case TELA_SYS_INFO:  sysScrollNext();     break;
-    case TELA_CONFIG:    cfgScrollNext();     break;
+    case TELA_SYS_INFO:  sysScrollNext();      break;
+    case TELA_CONFIG:    cfgScrollNext();      break;
     default: break;
   }
 }
 
-void onBtn1Long() {
+static void onBtn1LongPress() {
+  powerUpdateActivity();
   if (telaAtual != TELA_MENU) {
     voltarMenu();
   }
 }
 
 // BTN2 (GPIO 0) — abrir / ação
-void onBtn2Short() {
+static void onBtn2Click() {
+  powerUpdateActivity();
+
   if (telaAtual == TELA_MENU) {
     menuSelect();
   } else if (telaAtual == TELA_WIFI_SCAN) {
@@ -177,7 +233,8 @@ void onBtn2Short() {
   }
 }
 
-void onBtn2Long() {
+static void onBtn2LongPress() {
+  powerUpdateActivity();
   if (telaAtual == TELA_FILES && txtViewing) {
     txtViewing = false;
     voltarMenu();
@@ -191,15 +248,15 @@ void onBtn2Long() {
 // ═══════════════════════════════════════
 
 void setup() {
-  // Garantir CPU a 240 MHz
+  // Garantir CPU a 240 MHz (máximo dos dois cores)
   setCpuFrequencyMhz(240);
 
-  Serial.setRxBufferSize(4096); // Evitar overflow durante uploads binários pesados
+  Serial.setRxBufferSize(4096);
   Serial.begin(115200);
   Serial.println();
   Serial.println("══════════════════════════════════");
   Serial.println(" " OS_NAME " " OS_VERSION);
-  Serial.println(" Cyberdeck ESP32 @ 240MHz");
+  Serial.println(" Cyberdeck ESP32 @ 240MHz (Dual-Core)");
   Serial.print(" Flash: ");
   Serial.print(ESP.getFlashChipSize() / (1024 * 1024));
   Serial.println(" MB");
@@ -209,17 +266,11 @@ void setup() {
     Serial.println("> Wake-up de deep sleep detectado!");
   }
 
-  // Pinos de botão
-  pinMode(PIN_BTN_MAIN, INPUT_PULLUP);
-  pinMode(PIN_BTN_AUX,  INPUT_PULLUP);
-
   // Display ST7789 — TTGO T-Display
   SPI.begin(PIN_TFT_SCLK, -1, PIN_TFT_MOSI, PIN_TFT_CS);
   tft.init(135, 240);
   tft.setRotation(DISPLAY_ROTATION);
   tft.fillScreen(COR_FUNDO);
-
-  // Backlight (PWM)
   powerInitBacklight();
 
   // Filesystem
@@ -228,7 +279,18 @@ void setup() {
   Serial.println("> LittleFS inicializado");
   #endif
 
-  // Fast boot WiFi connect para pegar hora via NTP
+  // Configurar callbacks do OneButton (substitui lógica manual de debounce)
+  btn1.attachClick(onBtn1Click);
+  btn1.attachLongPressStart(onBtn1LongPress);
+  btn1.setPressTicks(BTN_LONG_PRESS_MS);
+  btn1.setDebounceTicks(BTN_DEBOUNCE_MS);
+
+  btn2.attachClick(onBtn2Click);
+  btn2.attachLongPressStart(onBtn2LongPress);
+  btn2.setPressTicks(BTN_LONG_PRESS_MS);
+  btn2.setDebounceTicks(BTN_DEBOUNCE_MS);
+
+  // Fast boot WiFi connect (para NTP)
   #if FEATURE_WIFI
   wifiBootConnect();
   #endif
@@ -244,15 +306,38 @@ void setup() {
   anim_playBoot(BOOT_ANIM_LOOPS);
   #endif
 
-  // Network (se habilitado)
-  #ifdef FEATURE_WEB_SERVER
+  // Network / OTA
   netInit();
-  #endif
 
-  // BLE UART (se habilitado)
+  // BLE UART
   #ifdef FEATURE_BLE_UART
   bleInit();
   #endif
+
+  // ── FreeRTOS Tasks no Core 0 ──────────────────────────
+  // Task de ataque WiFi (prioridade alta, 4KB stack)
+  xTaskCreatePinnedToCore(
+    taskAttackFunc,   // função
+    "WiFiAttack",     // nome (debug)
+    4096,             // stack em bytes
+    NULL,             // parâmetro
+    5,                // prioridade (5 = alta)
+    &hTaskAttack,     // handle
+    0                 // Core 0
+  );
+  Serial.println("> FreeRTOS: TaskAttack criada no Core 0");
+
+  // Task de background (scan/fs)
+  xTaskCreatePinnedToCore(
+    taskScanFunc,
+    "BgTask",
+    2048,
+    NULL,
+    1,
+    &hTaskScan,
+    0
+  );
+  Serial.println("> FreeRTOS: TaskBg criada no Core 0");
 
   // Exibir menu
   desenharMenu(menuSel, menuScroll);
@@ -262,73 +347,32 @@ void setup() {
   glitchNextTime = millis() + random(GLITCH_MIN_INTERVAL, GLITCH_MAX_INTERVAL);
   #endif
   cursorTimer = millis();
+  powerUpdateActivity();  // inicializar timer de inatividade
 
   Serial.println("> Boot completo!");
-  Serial.print("> CPU: ");
-  Serial.print(getCpuFrequencyMhz());
-  Serial.println(" MHz");
-  Serial.print("> Free heap: ");
-  Serial.print(ESP.getFreeHeap() / 1024);
-  Serial.println(" KB");
+  Serial.printf("> Core 0: %d MHz  Core 1: %d MHz\n",
+                getCpuFrequencyMhz(), getCpuFrequencyMhz());
+  Serial.printf("> Free heap: %d KB\n", (int)(ESP.getFreeHeap() / 1024));
 }
 
 // ═══════════════════════════════════════
-//  LOOP
+//  LOOP PRINCIPAL (Core 1)
+//  FSM — switch(telaAtual) limpo
 // ═══════════════════════════════════════
 
 void loop() {
-  // ── Botão principal (GPIO 35) ────────────────────────────
-  bool b1 = digitalRead(PIN_BTN_MAIN);
+  // ── OneButton tick (substitui todo o código manual de botão) ──
+  btn1.tick();
+  btn2.tick();
 
-  if (b1 == LOW && btn1Prev == HIGH) {
-    btn1Time      = millis();
-    btn1Held      = true;
-    btn1LongFired = false;
-  }
-  if (b1 == LOW && btn1Held) {
-    if (!btn1LongFired && (millis() - btn1Time > BTN_LONG_PRESS_MS)) {
-      btn1LongFired = true;
-      onBtn1Long();
-    }
-  }
-  if (b1 == HIGH && btn1Prev == LOW) {
-    btn1Held = false;
-    if (!btn1LongFired && (millis() - btn1Time > BTN_DEBOUNCE_MS)) {
-      onBtn1Short();
-    }
-  }
-  btn1Prev = b1;
-
-  // ── Botão auxiliar (GPIO 0) ──────────────────────────────
-  bool b2 = digitalRead(PIN_BTN_AUX);
-
-  if (b2 == LOW && btn2Prev == HIGH) {
-    btn2Time      = millis();
-    btn2Held      = true;
-    btn2LongFired = false;
-  }
-  if (b2 == LOW && btn2Held) {
-    if (!btn2LongFired && (millis() - btn2Time > BTN_LONG_PRESS_MS)) {
-      btn2LongFired = true;
-      onBtn2Long();
-    }
-  }
-  if (b2 == HIGH && btn2Prev == LOW) {
-    btn2Held = false;
-    if (!btn2LongFired && (millis() - btn2Time > BTN_DEBOUNCE_MS)) {
-      onBtn2Short();
-    }
-  }
-  btn2Prev = b2;
-
-  // ── Atualizações de tela ─────────────────────────────────
+  // ── Atualizações de tela (FSM) ────────────────────────────
   switch (telaAtual) {
     #if FEATURE_BOOT_ANIM
     case TELA_ANIM:      anim_step();            break;
     #endif
     case TELA_WIFI_SCAN: telaWifiScanUpdate();   break;
-    case TELA_WIFI_MON:  telaWifiMonUpdate();    break;
     case TELA_WIFI_HACK: wifiHackLoop();         break;
+    case TELA_REPEATER:  telaRepeaterUpdate();   break;
     case TELA_BT_SCAN:   telaBtScanUpdate();     break;
     case TELA_SYS_INFO:  telaSysInfoUpdate();    break;
     #if FEATURE_TERMINAL
@@ -351,34 +395,32 @@ void loop() {
     }
   }
 
-  // ── Atualização do Relógio (NTP) ─────────────────────────
+  // ── Relógio NTP ──────────────────────────────────────────
   #if FEATURE_RTC
   if (rtcIsSynced()) {
     static unsigned long lastClockDraw = 0;
-    // Redesenhar a cada 500ms para fazer os dois pontos (:) piscarem
     if (millis() - lastClockDraw > 500) {
       lastClockDraw = millis();
-      // Encontrar a seção atual para passar ao ui_drawClock
+
       const char* secaoAtual = nullptr;
-      if (telaAtual == TELA_WIFI_SCAN) secaoAtual = "WIFI";
-      else if (telaAtual == TELA_WIFI_MON) secaoAtual = "WIFI MON";
-      else if (telaAtual == TELA_BT_SCAN) secaoAtual = "BLUETOOTH";
-      else if (telaAtual == TELA_SYS_INFO) secaoAtual = "SYS INFO";
-      else if (telaAtual == TELA_FILES) secaoAtual = "ARQUIVOS";
-      else if (telaAtual == TELA_CONFIG) secaoAtual = "CONFIG";
+      if      (telaAtual == TELA_WIFI_SCAN) secaoAtual = "WIFI";
+      else if (telaAtual == TELA_WIFI_HACK) secaoAtual = "OFFENSIVE";
+      else if (telaAtual == TELA_REPEATER)  secaoAtual = "REPEATER";
+      else if (telaAtual == TELA_BT_SCAN)   secaoAtual = "BLUETOOTH";
+      else if (telaAtual == TELA_SYS_INFO)  secaoAtual = "SYS INFO";
+      else if (telaAtual == TELA_FILES)     secaoAtual = "ARQUIVOS";
+      else if (telaAtual == TELA_CONFIG)    secaoAtual = "CONFIG";
       #if FEATURE_TERMINAL
-      else if (telaAtual == TELA_TERMINAL) secaoAtual = "TERMINAL";
+      else if (telaAtual == TELA_TERMINAL)  secaoAtual = "TERMINAL";
       #endif
-      
+
       ui_drawClock(secaoAtual);
     }
   }
   #endif
 
-  // ── Network loop ─────────────────────────────────────────
-  #ifdef FEATURE_WEB_SERVER
+  // ── Network / OTA loop ────────────────────────────────────
   netLoop();
-  #endif
 
   // ── BLE loop ─────────────────────────────────────────────
   #ifdef FEATURE_BLE_UART
@@ -404,7 +446,7 @@ void loop() {
   #endif
   #endif
 
-  // ── Serial File Transfer ─────────────────────────────────
+  // ── Serial File Transfer ──────────────────────────────────
   if (Serial.available()) {
     static char _serialBuf[64];
     static int  _serialLen = 0;
@@ -422,6 +464,9 @@ void loop() {
       }
     }
   }
+
+  // ── Gestão de inatividade (dim + sleep automático) ────────
+  powerCheckInactivity();
 
   // ── Yield para watchdog ───────────────────────────────────
   delay(2);

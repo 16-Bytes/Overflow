@@ -34,24 +34,29 @@ static void powerDrawSuspendScreen() {
     int w = LARGURA - i * 40;
     if (w < 20) w = 20;
     int x = (LARGURA - w) / 2;
-    tft.drawFastHLine(x, ALTURA/2 - 30 + i*3, w, COR_CINZA_DIM);
-    tft.drawFastHLine(x, ALTURA/2 + 15 + i*3, w, COR_CINZA_DIM);
+    tft.drawFastHLine(x, ALTURA/2 - 28 + i*3, w, COR_CINZA_DIM);
+    tft.drawFastHLine(x, ALTURA/2 + 12 + i*3, w, COR_CINZA_DIM);
   }
 
+  // "SUSPENDER" — centralizado
   tft.setTextSize(2);
   tft.setTextColor(COR_NEON_PINK);
-  int tx = (LARGURA - 9 * 12) / 2;  // "SUSPENDER" 9 chars × 12px
-  tft.setCursor(tx, ALTURA/2 - 12);
-  tft.print("SUSPENDER");
+  const char* titulo = "SUSPENDER";
+  int tw = strlen(titulo) * 12;  // textSize(2) = 12px por char
+  tft.setCursor((LARGURA - tw) / 2, ALTURA/2 - 14);
+  tft.print(titulo);
 
+  // Subtítulo — centralizado
   tft.setTextSize(1);
   tft.setTextColor(COR_CINZA);
-  tft.setCursor(4, ALTURA/2 + 8);
-  tft.print("pressione qualquer botao...");
+  const char* sub = "pressione qualquer botao...";
+  int sw = strlen(sub) * 6;  // textSize(1) = 6px por char
+  tft.setCursor((LARGURA - sw) / 2, ALTURA/2 + 6);
+  tft.print(sub);
 
   delay(1500);
 
-  // Fade-out
+  // Fade-out horizontal
   for (int i = 0; i < ALTURA / 2; i += 2) {
     tft.drawFastHLine(0, i,              LARGURA, COR_FUNDO);
     tft.drawFastHLine(0, ALTURA - 1 - i, LARGURA, COR_FUNDO);
@@ -112,4 +117,42 @@ static void powerInitBacklight() {
   ledcSetup(0, 5000, 8);          // canal 0, 5kHz, 8-bit
   ledcAttachPin(PIN_TFT_BL, 0);
   ledcWrite(0, DISPLAY_BRIGHTNESS);
+}
+
+// ══════════════════════════════════════════════════════════
+//  GESTÃO DE INATIVIDADE
+//  30s → reduz brilho (BRIGHTNESS_DIM)
+//  60s → deep sleep automático
+// ══════════════════════════════════════════════════════════
+
+static unsigned long _lastActivityMs = 0;
+static bool          _isDimmed        = false;
+
+// Chamar em qualquer pressão de botão para resetar o timer
+static void powerUpdateActivity() {
+  _lastActivityMs = millis();
+  if (_isDimmed) {
+    _isDimmed = false;
+    ledcWrite(0, BRIGHTNESS_FULL);  // restaura brilho total
+  }
+}
+
+// Chamar no loop() — gerência automática de inatividade
+static void powerCheckInactivity() {
+  if (_lastActivityMs == 0) {
+    _lastActivityMs = millis();
+    return;
+  }
+
+  unsigned long idle = millis() - _lastActivityMs;
+
+  if (idle >= INACTIVITY_SLEEP_MS) {
+    // 60s sem input → deep sleep
+    powerSuspend();  // não retorna
+  }
+  else if (idle >= INACTIVITY_DIM_MS && !_isDimmed) {
+    // 30s sem input → reduz brilho
+    _isDimmed = true;
+    ledcWrite(0, BRIGHTNESS_DIM);
+  }
 }
