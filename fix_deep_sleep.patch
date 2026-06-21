@@ -1,0 +1,17 @@
+--- src/power.h
++++ src/power.h
+@@ -147,7 +147,15 @@
+   unsigned long idle = millis() - _lastActivityMs;
+ 
++  // Impede suspensão profunda se um ataque, scan ou repetidor estiver rodando
++  bool isBusy = false;
++  if (telaAtual == TELA_WIFI_HACK && currentAttack != ATTACK_NONE) isBusy = true;
++  if (telaAtual == TELA_WIFI_SCAN && wifiScanState != WSCAN_IDLE) isBusy = true;
++  if (telaAtual == TELA_REPEATER && repActive) isBusy = true;
++  if (telaAtual == TELA_TERMINAL) isBusy = true;
++
+-  if (idle >= INACTIVITY_SLEEP_MS) {
++  if (idle >= INACTIVITY_SLEEP_MS && !isBusy) {
+     // 60s sem input -> deep sleep
+     powerSuspend();  // não retorna
+   }

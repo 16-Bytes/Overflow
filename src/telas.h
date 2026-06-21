@@ -11,8 +11,8 @@
   #include <BLEDevice.h>
 #endif
 
-#if FEATURE_LITTLEFS
-  #include <LittleFS.h>
+#if FEATURE_SPIFFS
+  #include <SPIFFS.h>
 #endif
 
 // ══════════════════════════════════════════════════════════

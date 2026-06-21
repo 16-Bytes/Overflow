@@ -4,14 +4,24 @@
 // ══════════════════════════════════════════════════════════
 //  overflow_ble_uart.h — BLE UART (Nordic UART Service)
 //
-//  Cria um servidor BLE com serviço UART para comunicação
-//  serial virtual. Permite enviar/receber comandos via
-//  apps como nRF Connect, Serial Bluetooth Terminal, etc.
+//  Nordic UART Service (NUS) UUIDs:
+//    Service: 6E400001-B5A3-F393-E0A9-E50E24DCCA9E
+//    RX char: 6E400002  (Phone -> ESP32)
+//    TX char: 6E400003  (ESP32 -> Phone)
 //
-//  HABILITAÇÃO: descomente FEATURE_BLE_UART no setup.h
+//  Apps compativeis:
+//    - "Serial Bluetooth Terminal" (Android/iOS)
+//    - "nRF Connect" (Android/iOS)
+//    - "LightBlue" (iOS)
+//
+//  BLE init unificado: BLEDevice::init() chamado UMA VEZ
+//  (BT Scan e BLE UART compartilham o mesmo stack BLE)
+//
+//  FreeRTOS: BLE UART roda no Core 0 (event-driven via callbacks)
 // ══════════════════════════════════════════════════════════
 
 #ifdef FEATURE_BLE_UART
+#if FEATURE_BT
 
 #include <BLEDevice.h>
 #include <BLEServer.h>
@@ -23,60 +33,68 @@
 #define NUS_RX_UUID       "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"
 #define NUS_TX_UUID       "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"
 
-// Buffer para dados recebidos
-#define BLE_RX_BUF_SIZE  128
+// Buffers thread-safe
+#define BLE_RX_BUF_SIZE  256
 static char     bleRxBuf[BLE_RX_BUF_SIZE];
-static int      bleRxLen     = 0;
-static bool     bleRxReady   = false;
-static bool     bleConnected = false;
+static volatile int      bleRxLen     = 0;
+static volatile bool     bleRxReady   = false;
+static volatile bool     bleConnected = false;
 
-static BLEServer*         pBLEServer = nullptr;
-static BLECharacteristic* pTxChar    = nullptr;
+static BLEServer*         pBLEServer  = nullptr;
+static BLECharacteristic* pTxChar     = nullptr;
 
 // ── Callbacks do servidor ─────────────────────────────────
 class BLEServerCB : public BLEServerCallbacks {
   void onConnect(BLEServer* server) override {
     bleConnected = true;
-    Serial.println("> BLE: dispositivo conectado");
+    Serial.println("> BLE UART: conectado");
+    // Envia prompt de boas-vindas
+    delay(100);
+    if (pTxChar) {
+      const char* welcome = "\r\n[OVERFLOW BLE UART]\r\n> ";
+      pTxChar->setValue((uint8_t*)welcome, strlen(welcome));
+      pTxChar->notify();
+    }
   }
-
   void onDisconnect(BLEServer* server) override {
     bleConnected = false;
-    Serial.println("> BLE: dispositivo desconectado");
-    // Reiniciar advertising para aceitar nova conexão
+    Serial.println("> BLE UART: desconectado");
+    // Reiniciar advertising
     server->startAdvertising();
   }
 };
 
-// ── Callbacks de recepção (RX) ────────────────────────────
+// ── Callback de recepcao (Phone -> ESP32) ─────────────────
 class BLERxCB : public BLECharacteristicCallbacks {
   void onWrite(BLECharacteristic* pChar) override {
     std::string val = pChar->getValue();
     int len = min((int)val.length(), BLE_RX_BUF_SIZE - 1);
     memcpy(bleRxBuf, val.c_str(), len);
     bleRxBuf[len] = '\0';
-    bleRxLen   = len;
-    bleRxReady = true;
+    bleRxLen      = len;
+    bleRxReady    = true;
   }
 };
 
 // ── Inicializar BLE UART ──────────────────────────────────
-static void bleInit() {
-  BLEDevice::init("OVERFLOW");
+// DEVE ser chamado APOS BLEDevice::init() (feito no bt_tools.h)
+static void bleUartStart() {
+  // BLEDevice::init() ja foi chamado em btInit() / bt_tools.h
+  // Apenas criar o servidor NUS
 
   pBLEServer = BLEDevice::createServer();
   pBLEServer->setCallbacks(new BLEServerCB());
 
   BLEService* pService = pBLEServer->createService(NUS_SERVICE_UUID);
 
-  // TX characteristic (ESP32 → Phone)
+  // TX: ESP32 -> Phone (NOTIFY)
   pTxChar = pService->createCharacteristic(
     NUS_TX_UUID,
     BLECharacteristic::PROPERTY_NOTIFY
   );
   pTxChar->addDescriptor(new BLE2902());
 
-  // RX characteristic (Phone → ESP32)
+  // RX: Phone -> ESP32 (WRITE)
   BLECharacteristic* pRxChar = pService->createCharacteristic(
     NUS_RX_UUID,
     BLECharacteristic::PROPERTY_WRITE |
@@ -86,47 +104,75 @@ static void bleInit() {
 
   pService->start();
 
-  // Advertising
+  // Advertising com nome + UUID do NUS
   BLEAdvertising* pAdv = BLEDevice::getAdvertising();
   pAdv->addServiceUUID(NUS_SERVICE_UUID);
   pAdv->setScanResponse(true);
   pAdv->setMinPreferred(0x06);
   pAdv->start();
 
-  Serial.println("> BLE UART iniciado (OVERFLOW)");
+  Serial.println("> BLE UART: NUS ativo (OVERFLOW)");
 }
 
-// ── Enviar dados via BLE TX ───────────────────────────────
+// ── Inicializacao completa (BLE device + UART) ────────────
+// Chamada uma vez no setup() — gerencia o BLEDevice::init()
+static void bleInit() {
+  // Inicializa o stack BLE (compartilhado com bt_tools.h)
+  if (!BLEDevice::getInitialized()) {
+    BLEDevice::init("OVERFLOW");
+    Serial.println("> BLE: stack inicializado (OVERFLOW)");
+  }
+  bleUartStart();
+}
+
+// ── Enviar string via TX ──────────────────────────────────
 static void bleSend(const char* str) {
-  if (bleConnected && pTxChar) {
-    pTxChar->setValue((uint8_t*)str, strlen(str));
+  if (!bleConnected || !pTxChar) return;
+  // Enviar em chunks de 20 bytes (BLE MTU padrao)
+  int len = strlen(str);
+  int sent = 0;
+  while (sent < len) {
+    int chunk = min(len - sent, 20);
+    pTxChar->setValue((uint8_t*)(str + sent), chunk);
     pTxChar->notify();
+    sent += chunk;
+    delay(10);  // evitar overflow do buffer BLE
   }
 }
 
-// ── Verificar se há dados recebidos ───────────────────────
-static bool bleHasData() {
-  return bleRxReady;
+// ── Enviar linha com CRLF ─────────────────────────────────
+static void bleSendLine(const char* str) {
+  bleSend(str);
+  bleSend("\r\n");
 }
 
-// ── Ler dados recebidos ───────────────────────────────────
+// ── Verificar/Ler dados recebidos ─────────────────────────
+static bool bleHasData() { return bleRxReady; }
+
 static const char* bleGetData() {
   bleRxReady = false;
   return bleRxBuf;
 }
 
-// ── Loop BLE (chamar no loop principal) ───────────────────
-static void bleLoop() {
-  // BLE é event-driven, não precisa de polling
-  // Mas podemos processar dados recebidos aqui
-}
+// ── Loop (event-driven, nada a fazer aqui) ────────────────
+static void bleLoop() {}
 
-#else
-// ── Stubs ─────────────────────────────────────────────────
+#else  // FEATURE_BT desligado mas FEATURE_BLE_UART ligado
 static void bleInit()            {}
 static void bleSend(const char*) {}
+static void bleSendLine(const char*) {}
 static bool bleHasData()         { return false; }
 static const char* bleGetData()  { return ""; }
 static void bleLoop()            {}
-static bool bleConnected = false;
-#endif
+static volatile bool bleConnected = false;
+#endif  // FEATURE_BT
+
+#else   // FEATURE_BLE_UART desligado
+static void bleInit()            {}
+static void bleSend(const char*) {}
+static void bleSendLine(const char*) {}
+static bool bleHasData()         { return false; }
+static const char* bleGetData()  { return ""; }
+static void bleLoop()            {}
+static volatile bool bleConnected = false;
+#endif  // FEATURE_BLE_UART

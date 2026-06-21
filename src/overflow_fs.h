@@ -2,40 +2,40 @@
 #include "config.h"
 
 // ══════════════════════════════════════════════════════════
-//  overflow_fs.h — Gerenciador de Filesystem (LittleFS)
+//  overflow_fs.h — Gerenciador de Filesystem (SPIFFS)
 //
 //  Gerencia o filesystem interno do ESP32, substituindo
-//  SPIFFS por LittleFS (mais rápido e confiável).
+//  SPIFFS por SPIFFS (mais rápido e confiável).
 //  Funções para listar, ler e obter informações.
 // ══════════════════════════════════════════════════════════
 
-#if FEATURE_LITTLEFS
+#if FEATURE_SPIFFS
 
 #include <FS.h>
-#include <LittleFS.h>
+#include <SPIFFS.h>
 
-static bool lfsOK = false;
+static bool spiffsOK = false;
 
-// ── Inicializar LittleFS ──────────────────────────────────
+// ── Inicializar SPIFFS ──────────────────────────────────
 static bool fsInit() {
-  if (!lfsOK) {
-    lfsOK = LittleFS.begin(true);  // true = format on fail
-    if (lfsOK) {
-      Serial.println("> LittleFS montado com sucesso");
+  if (!spiffsOK) {
+    spiffsOK = SPIFFS.begin(true);  // true = format on fail
+    if (spiffsOK) {
+      Serial.println("> SPIFFS montado com sucesso");
     } else {
-      Serial.println("> ERRO: falha ao montar LittleFS");
+      Serial.println("> ERRO: falha ao montar SPIFFS");
     }
   }
-  return lfsOK;
+  return spiffsOK;
 }
 
 // ── Informações de uso ────────────────────────────────────
 static size_t fsGetTotalBytes() {
-  return lfsOK ? LittleFS.totalBytes() : 0;
+  return spiffsOK ? SPIFFS.totalBytes() : 0;
 }
 
 static size_t fsGetUsedBytes() {
-  return lfsOK ? LittleFS.usedBytes() : 0;
+  return spiffsOK ? SPIFFS.usedBytes() : 0;
 }
 
 static size_t fsGetFreeBytes() {
@@ -44,13 +44,13 @@ static size_t fsGetFreeBytes() {
 
 // ── Verificar se arquivo existe ───────────────────────────
 static bool fsExists(const char* path) {
-  return lfsOK && LittleFS.exists(path);
+  return spiffsOK && SPIFFS.exists(path);
 }
 
 // ── Ler arquivo como String ───────────────────────────────
 static String fsReadFile(const char* path) {
-  if (!lfsOK) return "";
-  File f = LittleFS.open(path, "r");
+  if (!spiffsOK) return "";
+  File f = SPIFFS.open(path, "r");
   if (!f) return "";
   String content = f.readString();
   f.close();
@@ -59,8 +59,8 @@ static String fsReadFile(const char* path) {
 
 // ── Escrever arquivo ──────────────────────────────────────
 static bool fsWriteFile(const char* path, const char* content) {
-  if (!lfsOK) return false;
-  File f = LittleFS.open(path, "w");
+  if (!spiffsOK) return false;
+  File f = SPIFFS.open(path, "w");
   if (!f) return false;
   f.print(content);
   f.close();
@@ -69,16 +69,16 @@ static bool fsWriteFile(const char* path, const char* content) {
 
 // ── Deletar arquivo ───────────────────────────────────────
 static bool fsDeleteFile(const char* path) {
-  return lfsOK && LittleFS.remove(path);
+  return spiffsOK && SPIFFS.remove(path);
 }
 
 // ── Obter referência ao FS (para File Explorer) ───────────
 static fs::FS& fsGetFS() {
-  return LittleFS;
+  return SPIFFS;
 }
 
 #else
-// ── Stubs quando LittleFS está desligado ──────────────────
+// ── Stubs quando SPIFFS está desligado ──────────────────
 static bool   fsInit()                              { return false; }
 static size_t fsGetTotalBytes()                     { return 0; }
 static size_t fsGetUsedBytes()                      { return 0; }

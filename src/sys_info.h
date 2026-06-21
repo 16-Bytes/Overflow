@@ -17,7 +17,7 @@
 
 struct SysItem {
   char label[12];
-  char value[28];
+  char value[32];
   uint16_t cor;
 };
 
@@ -40,7 +40,7 @@ static void sysCollectInfo() {
   unsigned long freeK  = ESP.getFreeHeap() / 1024;
   unsigned long totalK = ESP.getHeapSize() / 1024;
   snprintf(sysItems[sysCount].label, 12, "RAM");
-  snprintf(sysItems[sysCount].value, 28, "%luKB / %luKB livres", freeK, totalK);
+  snprintf(sysItems[sysCount].value, 32, "%luKB / %luKB livres", freeK, totalK);
   sysItems[sysCount].cor = COR_NEON_GREEN;
   sysCount++;
 
@@ -85,12 +85,12 @@ static void sysCollectInfo() {
   #endif
 
   // LITTLEFS
-  #if FEATURE_LITTLEFS
+  #if FEATURE_SPIFFS
   snprintf(sysItems[sysCount].label, 12, "STORAGE");
-  if (LittleFS.begin(false)) {
+  if (SPIFFS.begin(false)) {
     snprintf(sysItems[sysCount].value, 28, "%luKB / %luKB",
-             (unsigned long)(LittleFS.usedBytes() / 1024),
-             (unsigned long)(LittleFS.totalBytes() / 1024));
+             (unsigned long)(SPIFFS.usedBytes() / 1024),
+             (unsigned long)(SPIFFS.totalBytes() / 1024));
   } else {
     snprintf(sysItems[sysCount].value, 28, "N/A");
   }
@@ -133,8 +133,8 @@ static void sysDrawList() {
   tft.setTextSize(1);
   tft.setTextColor(COR_CINZA_DIM);
   tft.setCursor(LARGURA - 30, ALTURA - FOOTER_H - 10);
-  char sBuf[8];
-  snprintf(sBuf, 8, "%d/%d", sysScroll + 1, sysCount);
+  char sBuf[32];
+  snprintf(sBuf, 32, "%d/%d", sysScroll + 1, sysCount);
   tft.print(sBuf);
 }
 
@@ -165,7 +165,7 @@ void telaSysInfoUpdate() {
 
   unsigned long freeK = ESP.getFreeHeap() / 1024;
   unsigned long totalK = ESP.getHeapSize() / 1024;
-  snprintf(sysItems[1].value, 28, "%luKB / %luKB livres", freeK, totalK);
+  snprintf(sysItems[1].value, 32, "%luKB / %luKB livres", freeK, totalK);
 
   sysDrawList();
 }

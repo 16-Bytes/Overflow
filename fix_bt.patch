@@ -1,0 +1,21 @@
+--- src/bt_tools.h
++++ src/bt_tools.h
+@@ -69,11 +69,11 @@
+   if (!btInited) {
+     BLEDevice::init("");
+     pBLEScan = BLEDevice::getScan();
+-    pBLEScan->setActiveScan(true);
++    pBLEScan->setActiveScan(true); // Active scan requests name
+     pBLEScan->setInterval(100);
+     pBLEScan->setWindow(99);
+     btInited = true;
+   }
+ 
+-  // Scan por 3 segundos
++  // Scan por 5 segundos para dar tempo de receber os nomes
+   btCount = 0;
+   yield();
+-  BLEScanResults foundDevices = pBLEScan->start(3, false);
++  BLEScanResults foundDevices = pBLEScan->start(5, false);
+   int n = foundDevices.getCount();
+ 

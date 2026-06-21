@@ -10,10 +10,10 @@
 //  menu de contexto com: Abrir, Excluir, Info.
 // ══════════════════════════════════════════════════════════
 
-#if FEATURE_LITTLEFS || FEATURE_SD
+#if FEATURE_SPIFFS || FEATURE_SD
 
-#if FEATURE_LITTLEFS
-  #include <LittleFS.h>
+#if FEATURE_SPIFFS
+  #include <SPIFFS.h>
 #endif
 
 // ═══════════════════════════════════════
@@ -32,7 +32,7 @@ static FileEntry fileList[FILE_MAX_ENTRIES];
 static int       fileCount  = 0;
 static int       fileSel    = 0;
 static int       fileScroll = 0;
-static bool      lfsReady   = false;
+static bool      spiffsReady   = false;
 
 // ═══════════════════════════════════════
 //  DADOS — Viewer de Texto
@@ -77,9 +77,9 @@ static int   ctxSel      = 0;      // item selecionado no contexto
 // ═══════════════════════════════════════
 
 static void fileInitFS() {
-  #if FEATURE_LITTLEFS
-  if (!lfsReady) {
-    lfsReady = LittleFS.begin(true);
+  #if FEATURE_SPIFFS
+  if (!spiffsReady) {
+    spiffsReady = SPIFFS.begin(true);
   }
   #endif
 }
@@ -141,12 +141,12 @@ static bool fileLoadTxt(const char* name) {
   strncpy(txtFileName, name, 27);
   txtFileName[27] = '\0';
 
-  #if FEATURE_LITTLEFS
-  if (!lfsReady) return false;
+  #if FEATURE_SPIFFS
+  if (!spiffsReady) return false;
 
   char path[32];
   snprintf(path, sizeof(path), "/%s", name);
-  File f = LittleFS.open(path, "r");
+  File f = SPIFFS.open(path, "r");
   if (!f) return false;
 
   int col = 0;
@@ -235,12 +235,12 @@ static void txtDrawViewer() {
 static void imgDrawViewer() {
   tft.fillScreen(COR_FUNDO);
 
-  #if FEATURE_LITTLEFS
-  if (!lfsReady) return;
+  #if FEATURE_SPIFFS
+  if (!spiffsReady) return;
 
   char path[32];
   snprintf(path, sizeof(path), "/%s", imgFileName);
-  File f = LittleFS.open(path, "r");
+  File f = SPIFFS.open(path, "r");
   if (!f) {
     tft.setTextColor(COR_DANGER);
     tft.setCursor(4, 4);
@@ -387,10 +387,10 @@ static void fileDrawList() {
   int statusY = startY + 2;
   tft.setTextSize(1);
 
-  #if FEATURE_LITTLEFS
+  #if FEATURE_SPIFFS
   tft.setCursor(4, statusY);
-  tft.setTextColor(lfsReady ? COR_NEON_GREEN : COR_DANGER);
-  tft.print(lfsReady ? "[LFS OK]" : "[LFS ERR]");
+  tft.setTextColor(spiffsReady ? COR_NEON_GREEN : COR_DANGER);
+  tft.print(spiffsReady ? "[LFS OK]" : "[LFS ERR]");
   #endif
 
   startY += 12;
@@ -497,8 +497,8 @@ static void fileShowInfo() {
 
 // ── Excluir arquivo ───────────────────────────────────────
 static void fileDoDelete() {
-  #if FEATURE_LITTLEFS
-  if (!lfsReady) return;
+  #if FEATURE_SPIFFS
+  if (!spiffsReady) return;
 
   char path[32];
   snprintf(path, sizeof(path), "/%s", fileList[fileSel].name);
@@ -512,7 +512,7 @@ static void fileDoDelete() {
   tft.setCursor(4, CONTENT_Y + 16);
   tft.print(fileList[fileSel].name);
 
-  if (LittleFS.remove(path)) {
+  if (SPIFFS.remove(path)) {
     tft.setTextColor(COR_NEON_GREEN);
     tft.setCursor(4, CONTENT_Y + 30);
     tft.print("OK! Arquivo removido.");
@@ -527,7 +527,7 @@ static void fileDoDelete() {
   // Recarregar lista
   fileSel = 0;
   fileScroll = 0;
-  fileListDir(LittleFS, "/");
+  fileListDir(SPIFFS, "/");
   #endif
 }
 
@@ -584,8 +584,8 @@ void telaFiles() {
   fileSel    = 0;
   fileScroll = 0;
 
-  #if FEATURE_LITTLEFS
-  if (lfsReady) fileListDir(LittleFS, "/");
+  #if FEATURE_SPIFFS
+  if (spiffsReady) fileListDir(SPIFFS, "/");
   #endif
 
   fileDrawList();

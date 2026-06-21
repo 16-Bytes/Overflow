@@ -1,0 +1,16 @@
+--- src/overflow_repeater.h
++++ src/overflow_repeater.h
+@@ -135,11 +135,12 @@
+   Serial.printf("> Repeater: AP IP %s\n", WiFi.softAPIP().toString().c_str());
+ 
+-  // Habilitar NAT routing na interface AP
+-  ip_napt_enable(WiFi.softAPIP(), 1);
+ 
+   // Alterar DNS do DHCP da SoftAP para o DNS do Google (8.8.8.8)
+   esp_netif_t *ap_netif = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+   if (ap_netif) {
++    // Habilitar NAT routing na interface AP
++    esp_netif_napt_enable(ap_netif);
++
+     esp_netif_dhcps_stop(ap_netif);
+     esp_netif_dns_info_t dns;

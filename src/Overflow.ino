@@ -43,6 +43,15 @@
 #include "wifi_tools.h"        // define WifiEntry, wifiList, wifiCount
 #include "overflow_attack_wifi.h" // usa extern WifiEntry (deve vir depois)
 #include "overflow_repeater.h"
+
+#ifndef CONFIG_BLUEDROID_ENABLED
+#warning "CONFIG_BLUEDROID_ENABLED IS NOT DEFINED"
+#endif
+
+#ifndef CONFIG_BT_ENABLED
+#warning "CONFIG_BT_ENABLED IS NOT DEFINED"
+#endif
+
 #include "menu.h"
 #include "telas.h"
 #include "telas_hack.h"        // inclui wifi_tools + attack (já via pragma once)
@@ -271,24 +280,26 @@ void setup() {
   tft.init(135, 240);
   tft.setRotation(DISPLAY_ROTATION);
   tft.fillScreen(COR_FUNDO);
+  tft.cp437(true);   // Habilita mapeamento CP437 para suporte a PT-BR (ã, ç, é...)
   powerInitBacklight();
 
+
   // Filesystem
-  #if FEATURE_LITTLEFS
+  #if FEATURE_SPIFFS
   fsInit();
-  Serial.println("> LittleFS inicializado");
+  Serial.println("> SPIFFS inicializado");
   #endif
 
-  // Configurar callbacks do OneButton (substitui lógica manual de debounce)
+  // Configurar callbacks do OneButton
   btn1.attachClick(onBtn1Click);
   btn1.attachLongPressStart(onBtn1LongPress);
-  btn1.setPressTicks(BTN_LONG_PRESS_MS);
-  btn1.setDebounceTicks(BTN_DEBOUNCE_MS);
+  btn1.setPressMs(BTN_LONG_PRESS_MS);
+  btn1.setDebounceMs(BTN_DEBOUNCE_MS);
 
   btn2.attachClick(onBtn2Click);
   btn2.attachLongPressStart(onBtn2LongPress);
-  btn2.setPressTicks(BTN_LONG_PRESS_MS);
-  btn2.setDebounceTicks(BTN_DEBOUNCE_MS);
+  btn2.setPressMs(BTN_LONG_PRESS_MS);
+  btn2.setDebounceMs(BTN_DEBOUNCE_MS);
 
   // Fast boot WiFi connect (para NTP)
   #if FEATURE_WIFI
@@ -309,9 +320,14 @@ void setup() {
   // Network / OTA
   netInit();
 
-  // BLE UART
+  // BLE: inicializar stack UMA VEZ (compartilhado entre BT scan e BLE UART)
+  #if FEATURE_BT
+  btInit();   // BLEDevice::init("OVERFLOW") aqui
+  #endif
+
+  // BLE UART (NUS) sobre o mesmo stack
   #ifdef FEATURE_BLE_UART
-  bleInit();
+  bleInit();  // bleUartStart() sem re-init do BLEDevice
   #endif
 
   // ── FreeRTOS Tasks no Core 0 ──────────────────────────
@@ -466,8 +482,30 @@ void loop() {
   }
 
   // ── Gestão de inatividade (dim + sleep automático) ────────
-  powerCheckInactivity();
+  bool isBusy = false;
+  if (telaAtual == TELA_WIFI_HACK && currentAttack != ATTACK_NONE) isBusy = true;
+  #if FEATURE_WIFI
+  if (telaAtual == TELA_WIFI_SCAN && wifiScanState != WSCAN_IDLE) isBusy = true;
+  if (telaAtual == TELA_REPEATER && repActive) isBusy = true;
+  #endif
+  #if FEATURE_BT
+  if (telaAtual == TELA_BT_SCAN && btScanning) isBusy = true;
+  #endif
+  #if FEATURE_TERMINAL
+  if (telaAtual == TELA_TERMINAL) isBusy = true;
+  #endif
 
+  // If we are idle long enough AND not busy doing something important, we suspend.
+  // We use the millis diff instead of powerCheckInactivity for the deep sleep so we avoid circular includes.
+  extern unsigned long _lastActivityMs;
+  if (_lastActivityMs > 0) {
+    unsigned long idle = millis() - _lastActivityMs;
+    if (idle >= INACTIVITY_SLEEP_MS && !isBusy) {
+      powerSuspend(); // não retorna
+    }
+  }
+
+  powerCheckInactivity(); // Only handles DIM now
   // ── Yield para watchdog ───────────────────────────────────
   delay(2);
 }

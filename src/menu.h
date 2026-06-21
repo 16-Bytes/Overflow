@@ -34,7 +34,7 @@ void buildMenu() {
 
   itens[nItens++] =   { "SIST INFO", "info do sistema",        COR_NEON_CYAN,    ICONE_CHIP,     TELA_SYS_INFO  };
 
-  #if FEATURE_LITTLEFS || FEATURE_SD
+  #if FEATURE_LITTLEFS || FEATURE_SD || FEATURE_SPIFFS
   itens[nItens++] = { "ARQUIVOS",   "explorador de arquivos", COR_NEON_YELLOW,  ICONE_FOLDER,   TELA_FILES     };
   #endif
 
@@ -52,18 +52,33 @@ void buildMenu() {
 // ═══════════════════════════════════════
 
 static void icon_wifi(int cx, int cy, uint16_t c) {
-  // 3 arcos concêntricos + ponto central
-  // Arco grande
-  tft.drawCircle(cx, cy + 4, 10, c);
-  tft.fillRect(cx - 11, cy - 8, 22, 12, COR_FUNDO);  // apaga metade de cima
-  // Arco médio
-  tft.drawCircle(cx, cy + 4, 6, c);
-  tft.fillRect(cx - 7, cy - 4, 14, 8, COR_FUNDO);
-  // Arco pequeno
-  tft.drawCircle(cx, cy + 4, 3, c);
-  tft.fillRect(cx - 4, cy + 1, 8, 5, COR_FUNDO);
-  // Ponto
-  tft.fillCircle(cx, cy + 4, 1, c);
+  // Tres semicirculos inferiores (arco grande, medio, pequeno)
+  // Desenhados como segmentos de linha aproximando arcos
+  cy -= 2;  // centro ligeiramente acima para acomodar os arcos abaixo
+
+  // Arco externo (raio ~9)
+  int r = 9;
+  tft.drawLine(cx - r,  cy,     cx - 7,  cy - 6, c);
+  tft.drawLine(cx - 7,  cy - 6, cx,      cy - 9, c);
+  tft.drawLine(cx,      cy - 9, cx + 7,  cy - 6, c);
+  tft.drawLine(cx + 7,  cy - 6, cx + r,  cy,     c);
+
+  // Arco medio (raio ~6)
+  r = 6;
+  tft.drawLine(cx - r,  cy,     cx - 4,  cy - 4, c);
+  tft.drawLine(cx - 4,  cy - 4, cx,      cy - 6, c);
+  tft.drawLine(cx,      cy - 6, cx + 4,  cy - 4, c);
+  tft.drawLine(cx + 4,  cy - 4, cx + r,  cy,     c);
+
+  // Arco interno (raio ~3)
+  r = 3;
+  tft.drawLine(cx - r,  cy,     cx - 2,  cy - 2, c);
+  tft.drawLine(cx - 2,  cy - 2, cx,      cy - 3, c);
+  tft.drawLine(cx,      cy - 3, cx + 2,  cy - 2, c);
+  tft.drawLine(cx + 2,  cy - 2, cx + r,  cy,     c);
+
+  // Ponto central
+  tft.fillCircle(cx, cy + 3, 1, c);
 }
 
 static void icon_radar(int cx, int cy, uint16_t c) {

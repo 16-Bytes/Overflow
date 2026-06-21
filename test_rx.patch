@@ -1,0 +1,12 @@
+--- src/overflow_attack_wifi.h
++++ src/overflow_attack_wifi.h
+@@ -142,7 +142,8 @@
+ 
+ // ── Callback promíscuo vazio (necessário para tx funcionar) ──
+ static void IRAM_ATTR emptySnifferCB(void* buf, wifi_promiscuous_pkt_type_t type) {
+-  // Do nothing, just consume the packet so TX works
++  // Just to make sure we don't trigger anything weird
++  return;
+ }
+ 
+ // ── Controle de canal ─────────────────────────────────────

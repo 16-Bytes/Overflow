@@ -1,0 +1,12 @@
+--- src/overflow_repeater.h
++++ src/overflow_repeater.h
+@@ -137,8 +137,7 @@
+   esp_netif_t *ap_netif = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+   if (ap_netif) {
+     // Habilitar NAT routing na interface AP
+-    esp_netif_napt_enable(ap_netif);
+-
++    ip_napt_enable(WiFi.softAPIP(), 1);
+     esp_netif_dhcps_stop(ap_netif);
+     esp_netif_dns_info_t dns;
+     dns.ip.u_addr.ip4.addr = ipaddr_addr("8.8.8.8");

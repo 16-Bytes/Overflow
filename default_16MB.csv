@@ -1,0 +1,13 @@
+# Overflow v0.1 — Tabela de Particoes 16MB
+# Total Flash: 16MB = 0x1000000
+#
+# app0 + app1 = 5MB cada  (firmware atual: ~1.6MB, margem enorme)
+# spiffs      = 6MB        (armazenamento local de arquivos)
+#
+# Name,   Type, SubType, Offset,   Size,     Flags
+nvs,      data, nvs,     0x9000,   0x5000,
+otadata,  data, ota,     0xe000,   0x2000,
+app0,     app,  ota_0,   0x10000,  0x500000,
+app1,     app,  ota_1,   0x510000, 0x500000,
+spiffs,   data, spiffs,  0xA10000, 0x5E0000,
+coredump, data, coredump,0xFF0000, 0x10000,

@@ -13,8 +13,8 @@
 
 #if FEATURE_WIFI
 #include <WiFi.h>
-#if FEATURE_LITTLEFS
-#include <LittleFS.h>
+#if FEATURE_SPIFFS
+#include <SPIFFS.h>
 #endif
 
 // ═══════════════════════════════════════
@@ -272,9 +272,9 @@ static char wifiIP[20]   = "";
 static bool wifiConnected = false;
 
 static bool wifiReadConfig() {
-  #if FEATURE_LITTLEFS
-  if (!LittleFS.begin(false)) return false;
-  File f = LittleFS.open("/wifi.txt", "r");
+  #if FEATURE_SPIFFS
+  if (!SPIFFS.begin(false)) return false;
+  File f = SPIFFS.open("/wifi.txt", "r");
   if (!f) return false;
 
   // Lê todas as linhas até encontrar SSID válido
@@ -286,7 +286,6 @@ static bool wifiReadConfig() {
     String line = f.readStringUntil('\n');
     line.trim();
     if (line.length() == 0) continue;
-    if (line == "Buscando..." || line == "MEU_SSID" || line == "---") continue;
 
     if (ssid.length() == 0) {
       ssid = line;  // primeira linha válida = SSID

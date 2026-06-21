@@ -159,9 +159,9 @@ static void termProcessCmd(const char* cmd) {
 
   // ── Comando: ls ─────────────────────────────────────────
   else if (strcmp(cmd, "ls") == 0) {
-    #if FEATURE_LITTLEFS
-    if (LittleFS.begin(false)) {
-      File root = LittleFS.open("/");
+    #if FEATURE_SPIFFS
+    if (SPIFFS.begin(false)) {
+      File root = SPIFFS.open("/");
       if (root) {
         File f = root.openNextFile();
         int count = 0;
@@ -182,7 +182,7 @@ static void termProcessCmd(const char* cmd) {
         termAddLine("erro ao abrir /", TERM_ERROR);
       }
     } else {
-      termAddLine("LittleFS nao montado", TERM_ERROR);
+      termAddLine("SPIFFS nao montado", TERM_ERROR);
     }
     #else
     termAddLine("filesystem desabilitado", TERM_ERROR);

@@ -1,0 +1,22 @@
+--- src/power.h
++++ src/power.h
+@@ -143,15 +143,6 @@
+ 
+   unsigned long idle = millis() - _lastActivityMs;
+ 
+-  // Block deep sleep if a background task or active screen is running
+-  bool isBusy = false;
+-  if (telaAtual == TELA_WIFI_HACK && currentAttack != ATTACK_NONE) isBusy = true;
+-  if (telaAtual == TELA_WIFI_SCAN && wifiScanState != WSCAN_IDLE) isBusy = true;
+-  if (telaAtual == TELA_REPEATER && repActive) isBusy = true;
+-  #if FEATURE_TERMINAL
+-  if (telaAtual == TELA_TERMINAL) isBusy = true;
+-  #endif
+-
+-  if (idle >= INACTIVITY_SLEEP_MS && !isBusy) {
++  // Block deep sleep logic moved to Overflow.ino loop
++  // powerCheckInactivity now only handles the DIM state
++  if (false) {
+     // 120s sem input -> deep sleep
+     powerSuspend();  // não retorna
+   }

@@ -3,10 +3,14 @@
 #include "ui.h"
 
 // ══════════════════════════════════════════════════════════
-//  bt_tools.h — Scanner Bluetooth BLE REAL
+//  bt_tools.h — Scanner Bluetooth BLE (FreeRTOS Core 0)
 //
-//  Usa BLEDevice para scan real de dispositivos BLE.
-//  Se não encontrar nada, carrega dados demo.
+//  Usa BLEAdvertisedDeviceCallbacks para captura nao-bloqueante.
+//  O scan roda no Core 0 sem bloquear o display.
+//
+//  Integracao com BLE UART:
+//    BLEDevice::init("OVERFLOW") e chamado UMA VEZ aqui.
+//    overflow_ble_uart.h usa bleUartStart() sem re-init.
 // ══════════════════════════════════════════════════════════
 
 #if FEATURE_BT
@@ -15,131 +19,209 @@
 #include <BLEUtils.h>
 #include <BLEScan.h>
 #include <BLEAdvertisedDevice.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 
 // ═══════════════════════════════════════
 //  DADOS
 // ═══════════════════════════════════════
 
-#define BT_MAX_RESULTS 10
+#define BT_MAX_RESULTS 12
 
 struct BTDevice {
-  char name[18];
-  int  rssi;
+  char name[20];
   char addr[18];
+  char manuf[12];    // manufacturer data (4 hex bytes)
+  int  rssi;
+  bool hasName;
 };
 
-static BTDevice btDevices[BT_MAX_RESULTS];
-static int      btCount  = 0;
-static int      btSel    = 0;
-static int      btScroll = 0;
-static bool     btIsDemo = false;
+static BTDevice       btDevices[BT_MAX_RESULTS];
+static int            btCount    = 0;
+static int            btSel      = 0;
+static int            btScroll   = 0;
+static bool           btIsDemo   = false;
+static bool           btInited   = false;
+static volatile bool  btScanning = false;
+static volatile bool  btScanDone = false;
 
-static BLEScan* pBLEScan   = nullptr;
-static bool     btInited   = false;
+// Semaforo para proteger btDevices[] entre Core 0 e Core 1
+static SemaphoreHandle_t btMutex = nullptr;
 
-// ── Demo data (fallback) ──────────────────────────────────
+// ── Demo data ─────────────────────────────────────────────
 static void btLoadDemo() {
-  struct { const char* n; int r; const char* a; } demo[] = {
-    { "OVERFLOW-HQ",   -42, "AA:BB:CC:DD:EE:01" },
-    { "MI BAND 7",     -62, "11:22:33:44:55:02" },
-    { "JBL FLIP 5",    -53, "AA:BB:CC:DD:EE:03" },
-    { "FONE TWS",      -49, "11:22:33:44:55:07" },
+  struct { const char* n; int r; const char* a; bool hn; } demo[] = {
+    { "Galaxy Buds2",    -42, "E4:B0:21:A1:B2:C3", true  },
+    { "Mi Band 7",       -55, "C8:F0:9E:D2:E3:F4", true  },
+    { "JBL Flip 6",      -61, "AA:BB:CC:DD:EE:05", true  },
+    { "<D8:F0:12:AB>",   -70, "D8:F0:12:AB:CD:EF", false },
   };
-
-  btCount  = 4;
-  btIsDemo = true;
-
-  for (int i = 0; i < btCount; i++) {
-    strncpy(btDevices[i].name, demo[i].n, 17);
-    btDevices[i].name[17] = '\0';
-    btDevices[i].rssi = demo[i].r;
-    strncpy(btDevices[i].addr, demo[i].a, 17);
-    btDevices[i].addr[17] = '\0';
-  }
-}
-
-// ── Scan BLE real ─────────────────────────────────────────
-static void btDoScan() {
-  // Mensagem
-  tft.fillRect(0, CONTENT_Y, LARGURA, CONTENT_H, COR_FUNDO);
-  tft.setTextSize(1);
-  tft.setTextColor(COR_NEON_PURPLE);
-  tft.setCursor(4, CONTENT_Y + 4);
-  tft.print("> Escaneando BLE...");
-
-  // Inicializar BLE se necessário
-  if (!btInited) {
-    BLEDevice::init("");
-    pBLEScan = BLEDevice::getScan();
-    pBLEScan->setActiveScan(true);
-    pBLEScan->setInterval(100);
-    pBLEScan->setWindow(99);
-    btInited = true;
-  }
-
-  // Scan por 3 segundos
-  btCount = 0;
-  yield();
-  BLEScanResults foundDevices = pBLEScan->start(3, false);
-  int n = foundDevices.getCount();
-
-  for (int i = 0; i < n && btCount < BT_MAX_RESULTS; i++) {
-    BLEAdvertisedDevice dev = foundDevices.getDevice(i);
-
-    if (dev.haveName()) {
-      String name = dev.getName().c_str();
-      if (name.length() > 17) name = name.substring(0, 17);
-      strncpy(btDevices[btCount].name, name.c_str(), 17);
-    } else {
-      // Sem nome — mostrar prefixo + início do MAC
-      String addr = dev.getAddress().toString().c_str();
-      snprintf(btDevices[btCount].name, 17, "<%s>", addr.substring(0, 11).c_str());
+  if (xSemaphoreTake(btMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+    btCount  = 4;
+    btIsDemo = true;
+    for (int i = 0; i < btCount; i++) {
+      strncpy(btDevices[i].name, demo[i].n, 19);
+      btDevices[i].name[19] = '\0';
+      btDevices[i].rssi     = demo[i].r;
+      btDevices[i].hasName  = demo[i].hn;
+      strncpy(btDevices[i].addr, demo[i].a, 17);
+      btDevices[i].addr[17] = '\0';
+      btDevices[i].manuf[0] = '\0';
     }
-    btDevices[btCount].name[17] = '\0';
-    btDevices[btCount].rssi = dev.getRSSI();
-    strncpy(btDevices[btCount].addr,
-            dev.getAddress().toString().c_str(), 17);
-    btDevices[btCount].addr[17] = '\0';
-    btCount++;
-    yield();
+    xSemaphoreGive(btMutex);
   }
-
-  pBLEScan->clearResults();
-
-  // Se não encontrou nada, carrega demo
-  if (btCount == 0) {
-    btLoadDemo();
-  } else {
-    btIsDemo = false;
-  }
-
-  btSel    = 0;
-  btScroll = 0;
 }
 
 // ═══════════════════════════════════════
-//  DESENHAR RESULTADOS (responsivo)
+//  CALLBACK DE SCAN (Core 0)
+// ═══════════════════════════════════════
+
+class BLEScanCB : public BLEAdvertisedDeviceCallbacks {
+  void onResult(BLEAdvertisedDevice dev) override {
+    if (xSemaphoreTake(btMutex, pdMS_TO_TICKS(20)) != pdTRUE) return;
+    if (btCount >= BT_MAX_RESULTS) {
+      xSemaphoreGive(btMutex);
+      return;
+    }
+
+    BTDevice& d = btDevices[btCount];
+    d.rssi = dev.getRSSI();
+    strncpy(d.addr, dev.getAddress().toString().c_str(), 17);
+    d.addr[17] = '\0';
+
+    // Nome real (completo) — prioridade para nome longo
+    if (dev.haveName() && dev.getName().length() > 0) {
+      String nm = dev.getName().c_str();
+      if (nm.length() > 19) nm = nm.substring(0, 19);
+      strncpy(d.name, nm.c_str(), 19);
+      d.name[19] = '\0';
+      d.hasName  = true;
+    } else {
+      // Sem nome: mostrar primeiros 11 chars do MAC entre angulares
+      snprintf(d.name, 20, "<%s>", d.addr);
+      d.hasName = false;
+    }
+
+    // Manufacturer data (primeiros 4 bytes em hex, ex: "Apple")
+    if (dev.haveManufacturerData()) {
+      std::string md = dev.getManufacturerData();
+      if (md.length() >= 2) {
+        snprintf(d.manuf, 12, "%02X%02X",
+                 (uint8_t)md[0], (uint8_t)md[1]);
+      } else {
+        d.manuf[0] = '\0';
+      }
+    } else {
+      d.manuf[0] = '\0';
+    }
+
+    btCount++;
+    xSemaphoreGive(btMutex);
+  }
+};
+
+static BLEScan*    pBLEScan   = nullptr;
+static BLEScanCB*  pBLEScanCB = nullptr;
+
+// ═══════════════════════════════════════
+//  TASK — BT SCAN (Core 0)
+// ═══════════════════════════════════════
+
+static void TaskBtScan(void* pvParam) {
+  // Configurar scan
+  pBLEScan->clearResults();
+  pBLEScan->setAdvertisedDeviceCallbacks(pBLEScanCB, true);
+  pBLEScan->setActiveScan(true);   // pede scan responses (nomes completos)
+  pBLEScan->setInterval(100);
+  pBLEScan->setWindow(99);
+
+  // Scan por 4 segundos (nao-bloqueante para o display)
+  pBLEScan->start(4, false);
+  pBLEScan->stop();
+
+  btScanDone = true;
+  btScanning = false;
+  vTaskDelete(nullptr);
+}
+
+// ── Inicializar BLE stack (chamado uma vez) ───────────────
+static void btInit() {
+  if (btInited) return;
+
+  // Criar mutex para proteger btDevices[]
+  btMutex = xSemaphoreCreateMutex();
+
+  // BLEDevice::init UMA VEZ (compartilhado com BLE UART)
+  if (!BLEDevice::getInitialized()) {
+    BLEDevice::init("OVERFLOW");
+    Serial.println(F("> BLE: stack inicializado"));
+  }
+
+  pBLEScan   = BLEDevice::getScan();
+  pBLEScanCB = new BLEScanCB();
+  btInited   = true;
+}
+
+// ── Iniciar scan nao-bloqueante ───────────────────────────
+static void btStartScan() {
+  if (btScanning) return;
+  if (!btInited) btInit();
+
+  // Resetar dados anteriores
+  if (xSemaphoreTake(btMutex, pdMS_TO_TICKS(100)) == pdTRUE) {
+    btCount    = 0;
+    btIsDemo   = false;
+    btScanDone = false;
+    xSemaphoreGive(btMutex);
+  }
+
+  btScanning = true;
+  // Task no Core 0, stack 4KB
+  xTaskCreatePinnedToCore(
+    TaskBtScan, "BTScan", 4096, nullptr, 1, nullptr, 0
+  );
+}
+
+// ═══════════════════════════════════════
+//  DESENHAR RESULTADOS
 // ═══════════════════════════════════════
 
 static void btDrawResults() {
   int startY = CONTENT_Y;
-  int lineH  = LIST_ITEM_H + 4;  // 20px por item
+  int lineH  = 20;  // altura por item (nome + addr = 2 linhas)
 
   tft.fillRect(0, startY, LARGURA, CONTENT_H, COR_FUNDO);
 
-  // Banner
+  // Banner de status
   tft.setTextSize(1);
-  tft.setTextColor(btIsDemo ? COR_NEON_YELLOW : COR_NEON_PURPLE);
-  tft.setCursor(4, startY + 2);
-  char cBuf[28];
-  sprintf(cBuf, "%d dispositivos  %s", btCount, btIsDemo ? "[DEMO]" : "[REAL]");
-  tft.print(cBuf);
+  if (btScanning) {
+    tft.setTextColor(COR_NEON_CYAN);
+    tft.setCursor(4, startY + 2);
+    tft.print("> Escaneando BLE...");
+    // Indicador animado
+    static int dots = 0;
+    dots = (dots + 1) % 4;
+    for (int i = 0; i < dots; i++) tft.print(".");
+  } else {
+    tft.setTextColor(btIsDemo ? COR_NEON_YELLOW : COR_NEON_PURPLE);
+    tft.setCursor(4, startY + 2);
+    char buf[30];
+    snprintf(buf, 30, "%d dispositivos  %s",
+             btCount, btIsDemo ? "[DEMO]" : "[REAL]");
+    tft.print(buf);
+  }
   startY += 13;
   tft.drawFastHLine(0, startY, LARGURA, COR_CINZA_DIM);
   startY += 2;
 
+  if (btScanning) return;
+
   int adjustedMax = (CONTENT_H - 18) / lineH;
-  int visCount = min(adjustedMax, btCount - btScroll);
+
+  // Protege leitura com mutex
+  if (xSemaphoreTake(btMutex, pdMS_TO_TICKS(10)) != pdTRUE) return;
+  int count = btCount;
+  int visCount = min(adjustedMax, count - btScroll);
 
   for (int i = 0; i < visCount; i++) {
     int idx = btScroll + i;
@@ -153,26 +235,36 @@ static void btDrawResults() {
 
     tft.setTextSize(1);
 
-    // Nome (linha 1)
-    tft.setTextColor(sel ? COR_BRANCO : COR_CINZA);
+    // Linha 1: nome (verde se tem nome real, cinza se e MAC)
+    tft.setTextColor(sel ? COR_BRANCO :
+                    (btDevices[idx].hasName ? COR_NEON_GREEN : COR_CINZA));
     tft.setCursor(8, y + 2);
     tft.print(btDevices[idx].name);
 
-    // MAC (linha 2 — aparece sempre, pequeno)
+    // Linha 2: MAC + RSSI
     tft.setTextColor(COR_CINZA_DIM);
     tft.setCursor(8, y + 11);
     tft.print(btDevices[idx].addr);
 
-    // RSSI no lado direito
+    // RSSI (canto direito, linha 1)
     char rssiStr[8];
-    sprintf(rssiStr, "%ddB", btDevices[idx].rssi);
+    snprintf(rssiStr, 8, "%ddB", btDevices[idx].rssi);
     int rw = strlen(rssiStr) * 6;
     tft.setTextColor(sel ? COR_NEON_PURPLE : COR_CINZA_DIM);
     tft.setCursor(LARGURA - rw - 3, y + 2);
     tft.print(rssiStr);
 
+    // Manufacturer (canto direito, linha 2)
+    if (btDevices[idx].manuf[0] != '\0') {
+      int mw = strlen(btDevices[idx].manuf) * 6;
+      tft.setTextColor(COR_CINZA_DIM);
+      tft.setCursor(LARGURA - mw - 3, y + 11);
+      tft.print(btDevices[idx].manuf);
+    }
+
     tft.drawFastHLine(4, y + lineH - 1, LARGURA - 8, COR_CINZA_DIM);
   }
+  xSemaphoreGive(btMutex);
 }
 
 // ═══════════════════════════════════════
@@ -183,22 +275,37 @@ void telaBtScan() {
   tft.fillScreen(COR_FUNDO);
   ui_drawHeader("BT SCAN");
   ui_drawNavFooter();
-  btDoScan();
+
+  // Inicializar BLE se necessario (primeira vez)
+  if (!btInited) btInit();
+
+  // Inicia scan nao-bloqueante no Core 0
+  btStartScan();
   btDrawResults();
 }
 
 void telaBtScanUpdate() {
-  // Estática — sem auto-rescan
+  // Atualiza enquanto escaneando
+  if (btScanning) {
+    btDrawResults();
+    return;
+  }
+  // Scan terminou: verifica se encontrou dispositivos
+  if (btScanDone) {
+    btScanDone = false;
+    if (btCount == 0) btLoadDemo();
+    btDrawResults();
+  }
 }
 
 void btScrollNext() {
-  if (btCount <= 0) return;
+  if (btCount <= 0 || btScanning) return;
   btSel = (btSel + 1) % btCount;
 
-  int maxVis = ((CONTENT_H - 12) / LIST_ITEM_H) - 1;
+  int maxVis = (CONTENT_H - 18) / 20;
   if (maxVis < 1) maxVis = 1;
-  if (btSel < btScroll)             btScroll = btSel;
-  if (btSel >= btScroll + maxVis)   btScroll = btSel - maxVis + 1;
+  if (btSel < btScroll)            btScroll = btSel;
+  if (btSel >= btScroll + maxVis)  btScroll = btSel - maxVis + 1;
 
   btDrawResults();
 }
@@ -208,4 +315,5 @@ void btScrollNext() {
 void telaBtScan()        {}
 void telaBtScanUpdate()  {}
 void btScrollNext()      {}
-#endif
+static void btInit()     {}
+#endif  // FEATURE_BT

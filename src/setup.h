@@ -13,7 +13,7 @@
 // ── RESOLUÇÃO E ROTAÇÃO ───────────────────────────────────
 #define DISPLAY_WIDTH       240
 #define DISPLAY_HEIGHT      135
-#define DISPLAY_ROTATION    1       // landscape
+#define DISPLAY_ROTATION    3       // landscape invertido (case fisica)
 
 // ── BRILHO DO DISPLAY ─────────────────────────────────────
 //    0-255 (PWM no pino BL, GPIO 4)
@@ -38,8 +38,8 @@
 //  TTGO T-Display:
 //    GPIO 35 = Botão direito  (BTN_MAIN  → navegar)
 //    GPIO 0  = Botão esquerdo (BTN_AUX   → ação/voltar)
-#define PIN_BTN_MAIN        35
-#define PIN_BTN_AUX         0
+#define PIN_BTN_MAIN        0
+#define PIN_BTN_AUX         35
 
 // ── PINOS — CARTÃO SD ────────────────────────────────────
 //    -1 = sem cartão SD conectado
@@ -54,7 +54,7 @@
 #define FEATURE_WIFI        1       // scanner + monitor wifi
 #define FEATURE_BT          1       // scanner bluetooth (BLE)
 #define FEATURE_SD          0       // explorador de SD card
-#define FEATURE_LITTLEFS    1       // filesystem interno (LittleFS)
+#define FEATURE_SPIFFS    1       // filesystem interno (SPIFFS)
 #define FEATURE_GLITCH_FX   1       // efeitos visuais glitch
 #define FEATURE_TERMINAL    1       // terminal de comandos hacker
 #define FEATURE_RTC         1       // Relogio via NTP + IP GeoLocation
@@ -67,8 +67,8 @@
 //    Cada feature adiciona ~50-200KB ao firmware.
 #define FEATURE_REPEATER     1   // repetidor WiFi STA→AP (lê wifi.txt + ap.txt)
 #define FEATURE_OTA          1   // atualização Over-The-Air (standalone, sem web)
-// #define FEATURE_WEB_SERVER   1   // servidor web + dashboard
-// #define FEATURE_BLE_UART     1   // porta serial BLE (Nordic UART)
+#define FEATURE_WEB_SERVER   1   // servidor web + dashboard
+#define FEATURE_BLE_UART     1   // porta serial BLE (Nordic UART)
 
 // ══════════════════════════════════════════════════════════
 //  CONFIGURAÇÃO WiFi
@@ -109,7 +109,7 @@
 
 // ── GESTÃO DE ENERGIA — Inatividade ──────────────────────
 #define INACTIVITY_DIM_MS   30000   // 30s → reduz brilho
-#define INACTIVITY_SLEEP_MS 60000   // 60s → deep sleep
+#define INACTIVITY_SLEEP_MS 120000  // 120s → deep sleep
 #define BRIGHTNESS_DIM      60      // brilho reduzido (0-255)
 #define BRIGHTNESS_FULL     255     // brilho máximo
 

@@ -1,15 +1,15 @@
 #pragma once
 #include "config.h"
 
-#if FEATURE_LITTLEFS
-#include <LittleFS.h>
+#if FEATURE_SPIFFS
+#include <SPIFFS.h>
 #include <WiFi.h>
 
 // ══════════════════════════════════════════════════════════
 //  serial_fs.h — Transferência de arquivos via Serial
 //
 //  Protocolo simples para upload/download de arquivos
-//  sem reflashar o LittleFS inteiro.
+//  sem reflashar o SPIFFS inteiro.
 //
 //  Comandos (enviados pelo PC):
 //    >>UPLOAD filename size   — envia arquivo para ESP32
@@ -23,7 +23,7 @@ static bool _sfsInitialized = false;
 
 static void sfsInit() {
   if (!_sfsInitialized) {
-    LittleFS.begin(true);
+    SPIFFS.begin(true);
     _sfsInitialized = true;
   }
 }
@@ -35,7 +35,7 @@ static void sfsHandleUpload(const char* filename, uint32_t fileSize) {
   char path[40];
   snprintf(path, sizeof(path), "/%s", filename);
 
-  File f = LittleFS.open(path, "w");
+  File f = SPIFFS.open(path, "w");
   if (!f) {
     Serial.println(">>ERR Falha ao abrir arquivo");
     // Consumir bytes que viriam
@@ -89,7 +89,7 @@ static void sfsHandleDownload(const char* filename) {
   char path[40];
   snprintf(path, sizeof(path), "/%s", filename);
 
-  File f = LittleFS.open(path, "r");
+  File f = SPIFFS.open(path, "r");
   if (!f) {
     Serial.println(">>ERR Arquivo nao encontrado");
     return;
@@ -121,7 +121,7 @@ static void sfsHandleDownload(const char* filename) {
 static void sfsHandleList() {
   sfsInit();
 
-  File root = LittleFS.open("/");
+  File root = SPIFFS.open("/");
   if (!root) {
     Serial.println(">>ERR Falha ao abrir /");
     return;
@@ -150,7 +150,7 @@ static void sfsHandleDelete(const char* filename) {
   char path[40];
   snprintf(path, sizeof(path), "/%s", filename);
 
-  if (LittleFS.remove(path)) {
+  if (SPIFFS.remove(path)) {
     Serial.println(">>OK Removido");
   } else {
     Serial.println(">>ERR Falha ao remover");
@@ -162,9 +162,9 @@ static void sfsHandleFree() {
   sfsInit();
 
   Serial.print(">>FREE ");
-  Serial.print(LittleFS.totalBytes() - LittleFS.usedBytes());
+  Serial.print(SPIFFS.totalBytes() - SPIFFS.usedBytes());
   Serial.print(" / ");
-  Serial.print(LittleFS.totalBytes());
+  Serial.print(SPIFFS.totalBytes());
 }
 
 // ── Informações do Sistema (SYSINFO) ──────────────────────
@@ -173,10 +173,10 @@ static void sfsHandleSysInfo() {
   uint32_t freeHeap = ESP.getFreeHeap();
   uint32_t uptime = millis() / 1000;
   int wifiStatus = (WiFi.status() == WL_CONNECTED) ? 1 : 0;
-  uint32_t freeFs = LittleFS.totalBytes() - LittleFS.usedBytes();
-  uint32_t totalFs = LittleFS.totalBytes();
+  uint32_t freeFs = SPIFFS.totalBytes() - SPIFFS.usedBytes();
+  uint32_t totalFs = SPIFFS.totalBytes();
 
-  Serial.printf(">>SYSINFO %lu %lu %d %lu %lu\n", freeHeap, uptime, wifiStatus, freeFs, totalFs);
+  Serial.printf(">>SYSINFO %lu %lu %d %lu %lu\n", (unsigned long)freeHeap, (unsigned long)uptime, wifiStatus, (unsigned long)freeFs, (unsigned long)totalFs);
 }
 
 // ═══════════════════════════════════════
@@ -194,7 +194,7 @@ static bool sfsProcessLine(const char* line) {
   if (strncmp(cmd, "UPLOAD ", 7) == 0) {
     // Parse: UPLOAD filename size
     char filename[30];
-    uint32_t fsize = 0;
+    unsigned long fsize = 0;
     if (sscanf(cmd + 7, "%29s %lu", filename, &fsize) == 2) {
       sfsHandleUpload(filename, fsize);
     } else {

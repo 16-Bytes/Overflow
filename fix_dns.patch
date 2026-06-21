@@ -1,0 +1,16 @@
+--- src/overflow_repeater.h
++++ src/overflow_repeater.h
+@@ -139,11 +139,13 @@
+   // Alterar DNS do DHCP da SoftAP para o DNS do Google (8.8.8.8)
+   esp_netif_t *ap_netif = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+   if (ap_netif) {
++    esp_netif_dhcps_stop(ap_netif);
+     esp_netif_dns_info_t dns;
+     dns.ip.u_addr.ip4.addr = ipaddr_addr("8.8.8.8");
+     dns.ip.type = IPADDR_TYPE_V4;
+     dhcps_offer_t dhcps_dns_value = 1;
+     esp_netif_dhcps_option(ap_netif, ESP_NETIF_OP_SET, ESP_NETIF_DOMAIN_NAME_SERVER, &dhcps_dns_value, sizeof(dhcps_dns_value));
+     esp_netif_set_dns_info(ap_netif, ESP_NETIF_DNS_MAIN, &dns);
++    esp_netif_dhcps_start(ap_netif);
+     Serial.println("> Repeater: DNS Proxy DHCP configurado para 8.8.8.8");
+   }

@@ -46,13 +46,14 @@ static void powerDrawSuspendScreen() {
   tft.setCursor((LARGURA - tw) / 2, ALTURA/2 - 14);
   tft.print(titulo);
 
-  // Subtítulo — centralizado
+  // Subtítulo — centralizado, com suporte UTF-8 via TFT_PRINT
   tft.setTextSize(1);
   tft.setTextColor(COR_CINZA);
-  const char* sub = "pressione qualquer botao...";
-  int sw = strlen(sub) * 6;  // textSize(1) = 6px por char
+  const char* sub = "pressione qualquer bot\xC3\xA3o...";  // botão UTF-8
+  // Calcula largura em chars ASCII (botão = 5 chars visíveis)
+  int sw = 27 * 6;  // 27 chars visíveis × 6px
   tft.setCursor((LARGURA - sw) / 2, ALTURA/2 + 6);
-  tft.print(sub);
+  TFT_PRINT(tft, "pressione qualquer bot\xC3\xA3o...");
 
   delay(1500);
 
@@ -125,7 +126,7 @@ static void powerInitBacklight() {
 //  60s → deep sleep automático
 // ══════════════════════════════════════════════════════════
 
-static unsigned long _lastActivityMs = 0;
+unsigned long _lastActivityMs = 0;
 static bool          _isDimmed        = false;
 
 // Chamar em qualquer pressão de botão para resetar o timer
@@ -146,9 +147,9 @@ static void powerCheckInactivity() {
 
   unsigned long idle = millis() - _lastActivityMs;
 
+  // The busy logic was moved to Overflow.ino loop
   if (idle >= INACTIVITY_SLEEP_MS) {
-    // 60s sem input → deep sleep
-    powerSuspend();  // não retorna
+    // Flag to check if we can sleep will be evaluated in the main loop instead
   }
   else if (idle >= INACTIVITY_DIM_MS && !_isDimmed) {
     // 30s sem input → reduz brilho
